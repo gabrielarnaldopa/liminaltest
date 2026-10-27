@@ -102,8 +102,7 @@ enum Seed {
                          memory: true, network: .tron, plan: .mensual),
             usage: Usage(adv: 23, advCap: 65, week: 188, weekCap: 450, fast: 41, fastCap: 200,
                          fastDay: AppStore.dayKey(now), resetAt: now.addingTimeInterval(3.3 * hour),
-                         weekResetAt: now.addingTimeInterval(4.6 * day),
-                         credits: 18, creditsCap: 100, creditsResetAt: paidUntil),
+                         weekResetAt: now.addingTimeInterval(4.6 * day)),
             points: 1150,
             referralCode: "GABRIEL-7K2",
             pointsHistory: [

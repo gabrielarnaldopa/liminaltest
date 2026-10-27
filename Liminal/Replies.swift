@@ -118,16 +118,22 @@ enum Replies {
         clean = String(clean.prefix(160))
         while let last = clean.last, ".!?".contains(last) { clean.removeLast() }
         clean = clean.prefix(1).uppercased() + clean.dropFirst() + "."
-        let lowerFact = clean.lowercased()
-        let category: MemoryCategory
-        if ["negocio", "tienda", "vendo", "emprend", "empresa"].contains(where: { lowerFact.contains($0) }) {
-            category = .negocio
-        } else if ["me llamo", "soy de", "vivo en", "estudio", "trabajo"].contains(where: { lowerFact.contains($0) }) {
-            category = .perfil
-        } else {
-            category = .preferencias
+        return Memory(text: clean, category: memoryCategory(for: clean))
+    }
+
+    /// Where a fact goes in Ajustes › Memoria.
+    static func memoryCategory(for fact: String) -> MemoryCategory {
+        let lowerFact = fact.lowercased()
+        if ["negocio", "tienda", "vendo", "vende", "emprend", "empresa", "cliente", "precio"].contains(where: { lowerFact.contains($0) }) {
+            return .negocio
         }
-        return Memory(text: clean, category: category)
+        if ["prefiere", "respuestas", "corto", "tono", "le gusta que"].contains(where: { lowerFact.contains($0) }) {
+            return .preferencias
+        }
+        if ["me llamo", "se llama", "soy de", "vivo en", "vive en", "estudia", "trabaja", "años"].contains(where: { lowerFact.contains($0) }) {
+            return .perfil
+        }
+        return .perfil
     }
 
     /// First seven words, without opening ¿¡ or closing punctuation.

@@ -203,9 +203,10 @@ enum Network: String, Codable, CaseIterable, Identifiable {
 
 /// The plans, in dollars with IVA included. Each one gets the Mensual limits times its factor.
 enum PlanKind: String, Codable, CaseIterable, Identifiable {
-    case gratis, semanal, mensual
+    case gratis, semanal, mensual, estudiante
     case x5 = "5x"
     case x20 = "20x"
+    case negocios
     var id: String { rawValue }
 
     var name: String {
@@ -215,12 +216,18 @@ enum PlanKind: String, Codable, CaseIterable, Identifiable {
         case .mensual: return "Mensual"
         case .x5: return "Mensual 5×"
         case .x20: return "Mensual 20×"
+        case .estudiante: return "Estudiantes"
+        case .negocios: return "Negocios"
         }
     }
     var isFree: Bool { self == .gratis }
     /// Plans that can also be paid for a whole year.
-    var hasAnnual: Bool { self == .mensual || self == .x5 || self == .x20 }
-    var unit: String { self == .semanal ? "por semana" : "al mes" }
+    var hasAnnual: Bool { self != .gratis && self != .semanal }
+    var unit: String { self == .semanal ? "por semana" : self == .negocios ? "por persona al mes" : "al mes" }
+    /// Needs proof of studying before paying.
+    var needsStudentCheck: Bool { self == .estudiante }
+    /// Paid per person, from 2 people.
+    var isTeam: Bool { self == .negocios }
 
     /// Price in dollars. Mensual and Semanal follow Administración; the yearly Mensual costs ten months.
     func price(annual: Bool, admin: AdminConfig) -> Double {
@@ -231,6 +238,8 @@ enum PlanKind: String, Codable, CaseIterable, Identifiable {
         case .mensual: return yearly ? admin.priceMonthly * 10 : admin.priceMonthly
         case .x5: return yearly ? 588 : 59
         case .x20: return yearly ? 2148 : 199
+        case .estudiante: return yearly ? 60 : 6
+        case .negocios: return yearly ? 200 : 20   // per person
         }
     }
 
@@ -238,7 +247,8 @@ enum PlanKind: String, Codable, CaseIterable, Identifiable {
     var sessionFactor: Double {
         switch self {
         case .gratis: return 0.1
-        case .semanal, .mensual: return 1
+        case .semanal, .mensual, .estudiante: return 1
+        case .negocios: return 1.5
         case .x5: return 5
         case .x20: return 20
         }
@@ -248,7 +258,8 @@ enum PlanKind: String, Codable, CaseIterable, Identifiable {
     var research: String {
         switch self {
         case .gratis: return "1 investigación a fondo por semana"
-        case .semanal, .mensual: return "10 investigaciones a fondo por semana"
+        case .semanal, .mensual, .estudiante: return "10 investigaciones a fondo por semana"
+        case .negocios: return "15 investigaciones a fondo por semana por persona"
         case .x5: return "50 investigaciones a fondo por semana"
         case .x20: return "Investigaciones a fondo sin un tope aparte"
         }
@@ -266,6 +277,9 @@ enum PlanKind: String, Codable, CaseIterable, Identifiable {
         case .mensual: return yearly ? "kuolki.mensual.anual" : "kuolki.mensual"
         case .x5: return yearly ? "kuolki.5x.anual" : "kuolki.5x"
         case .x20: return yearly ? "kuolki.20x.anual" : "kuolki.20x"
+        case .estudiante: return yearly ? "kuolki.estudiante.anual" : "kuolki.estudiante"
+        // Teams pay on the web (several people, one invoice to the company), which Apple allows for organizations.
+        case .negocios: return nil
         }
     }
 
@@ -327,30 +341,25 @@ enum PaymentStatus: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// Images and videos are paid with monthly credits. One credit costs about $0.02 with the provider.
+/// What the composer can create besides text: images. They are not paid apart; each one is counted in
+/// the plan's usage like the tokens of an answer. `video` stays only so chats saved before still open.
 enum CreationKind: String, Codable, CaseIterable, Identifiable {
     case image, video
     var id: String { rawValue }
+    static var allCases: [CreationKind] { [.image] }
 
-    var name: String { self == .image ? "Imagen" : "Video de 5 s" }
-    var icon: String { self == .image ? "photo" : "video" }
-    var credits: Int { self == .image ? 1 : 5 }
-    var creditsText: String { credits == 1 ? "1 crédito" : "\(credits) créditos" }
-    var placeholder: String { self == .image ? "Describe la imagen que quieres crear" : "Describe el video que quieres crear" }
-    var pendingText: String {
-        self == .image ? "Creando tu imagen…" : "Creando tu video de 5 segundos… tarda un poco más que una imagen."
-    }
-    var doneText: String { self == .image ? "Aquí está tu imagen." : "Aquí está tu video de 5 segundos." }
+    var name: String { "Imagen" }
+    var icon: String { "photo" }
+    var placeholder: String { "Describe la imagen que quieres crear" }
+    var pendingText: String { "Creando tu imagen…" }
+    var doneText: String { "Aquí está tu imagen." }
     /// What the Dynamic Island says while it is being made, and when it is ready.
-    var activityTitle: String { self == .image ? "Creando tu imagen" : "Creando tu video" }
-    var readyTitle: String { self == .image ? "Tu imagen está lista" : "Tu video está listo" }
-    var delayMilliseconds: Int { self == .image ? 2600 : 4800 }
-}
+    var activityTitle: String { "Creando tu imagen" }
+    var readyTitle: String { "Tu imagen está lista" }
+    var delayMilliseconds: Int { 2600 }
 
-/// Extra credits people can buy when they run out.
-enum ExtraPack {
-    static let credits = 100
-    static let price = 6.0
+    /// What a square image costs with the provider (USD), when the server does not say.
+    static let imageCost = 0.00524
 }
 
 // MARK: - Files
@@ -454,14 +463,27 @@ enum ConnectorKind: String, Codable, CaseIterable, Identifiable {
 
     var note: String {
         switch self {
-        case .drive: return "Busca y lee tus documentos."
-        case .gmail: return "Resume y redacta correos."
-        case .calendar: return "Crea eventos y recordatorios."
-        case .notion: return "Consulta y edita tus páginas."
+        case .drive: return "Busca y lee tus documentos, hojas y presentaciones."
+        case .gmail: return "Busca y lee tus correos, y deja borradores listos para que los envíes tú."
+        case .calendar: return "Revisa tu agenda y crea eventos (antes te pregunta)."
+        case .notion: return "Busca y lee tus páginas y bases de datos."
         case .whatsapp: return "Responde a tus clientes desde Lithium."
         case .instagram: return "Programa publicaciones y lee mensajes."
         }
     }
+
+    /// The service's id on the server; nil while it is still «Próximamente».
+    var serverID: String? {
+        switch self {
+        case .drive: return "gdrive"
+        case .gmail: return "gmail"
+        case .calendar: return "gcal"
+        case .notion: return "notion"
+        case .whatsapp, .instagram: return nil
+        }
+    }
+
+    static func from(serverID: String) -> ConnectorKind? { allCases.first { $0.serverID == serverID } }
 
     var icon: String {
         switch self {
@@ -480,6 +502,38 @@ struct CustomConnector: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var url: String
+    /// Paused: Lithium does not use it. `nil` means on.
+    var off: Bool? = nil
+    /// Has an access key (kept in the Keychain, not here).
+    var hasToken: Bool? = nil
+    /// The tools it offered the last time it was tried, or why it failed.
+    var tools: [String]? = nil
+    var problem: String? = nil
+}
+
+/// A service connected through the server: which account, and since when.
+struct ConnectedAccount: Codable, Equatable {
+    var account: String
+    var since: Date
+}
+
+/// An image Lithium created inside an answer, saved as a file in the app (see `ImageFiles`).
+struct ChatImage: Codable, Equatable, Identifiable {
+    /// Its id on the server.
+    var id: String
+    var file: String? = nil
+    var prompt: String
+    var width: Int
+    var height: Int
+    var failed: Bool? = nil
+}
+
+/// The older part of a long chat, summarized: Lithium reads the summary instead of those messages.
+struct ChatMemo: Codable, Equatable {
+    var text: String
+    /// The first message Lithium still reads in full.
+    var from: UUID
+    var date: Date
 }
 
 enum PayMethod: String, CaseIterable, Identifiable {
@@ -586,8 +640,10 @@ struct Message: Codable, Identifiable, Equatable {
     var edited: Bool
     var isReading: Bool
     var stopped: Bool
-    /// Set when the answer is a created image or video.
+    /// Set when the answer is a created image.
     var kind: CreationKind?
+    /// The created image, saved as a file in the app (see `ImageFiles`). Nil in demonstrations.
+    var imageFile: String? = nil
     var prompt: String?
     var seed: UInt32?
     var isPending: Bool
@@ -611,6 +667,12 @@ struct Message: Codable, Identifiable, Equatable {
     /// Earlier versions of a message you edited and sent again; versionIndex is the one on screen.
     var versions: [MessageVersion]? = nil
     var versionIndex: Int? = nil
+    /// Images Lithium created inside this answer.
+    var images: [ChatImage]? = nil
+    /// A fact Lithium forgot because you asked.
+    var forgotMemory: String? = nil
+    /// Services whose connection was lost (to reconnect in Ajustes › Conectores).
+    var lostConnectors: [String]? = nil
 
     init(role: Role, text: String, tier: Tier = .fast, effort: Effort = .medio, engine: Engine = .deepseek,
          mode: ChatMode = .general, thinkingSeconds: Int = 0, thought: [String] = [], files: [Attachment] = []) {
@@ -650,6 +712,8 @@ struct Chat: Codable, Identifiable, Equatable {
     var updated: Date
     var messages: [Message]
     var isTemporary: Bool
+    /// The summary of the older part, once the chat got long.
+    var memo: ChatMemo? = nil
 
     init(title: String, mode: ChatMode, projectID: UUID? = nil, folderID: UUID? = nil, pinned: Bool = false,
          updated: Date = Date(), messages: [Message] = [], isTemporary: Bool = false) {
@@ -711,14 +775,14 @@ struct Usage: Codable, Equatable {
     var fastDay: String
     var resetAt: Date
     var weekResetAt: Date
-    var credits: Int
-    var creditsCap: Int
-    var creditsResetAt: Date
     // Usage measured in tokens (dollars of compute), shared by the chat and Kuolki Dev.
     var sessionUSD: Double? = nil
     var sessionResetAt: Date? = nil
     var weekUSD: Double? = nil
     var weekTokens: Int? = nil
+    /// Images created this week and what they cost, already counted in `weekUSD`.
+    var weekImages: Int? = nil
+    var weekImagesUSD: Double? = nil
 }
 
 struct Prefs: Codable, Equatable {
@@ -756,6 +820,38 @@ struct Prefs: Codable, Equatable {
     var annual: Bool? = nil
     /// The typeface. `nil` means Kuolki's own.
     var fontFamily: FontFamily? = nil
+    /// Proof of studying, for the Estudiantes plan.
+    var student: StudentCheck? = nil
+    /// The team, for the Negocios plan.
+    var team: Team? = nil
+    /// Create events and drafts in the person's apps without asking each time.
+    var allowWrites: Bool? = nil
+    /// Services connected through the server (by server id: gdrive, gmail, gcal, notion).
+    var connected: [String: ConnectedAccount]? = nil
+    /// Connected services paused (Lithium does not use them for now).
+    var pausedConnectors: [String]? = nil
+}
+
+/// Checking that someone studies: sent, then verified for a year (or refused with a reason).
+struct StudentCheck: Codable, Equatable {
+    enum Status: String, Codable { case revision, verificado, rechazado }
+    var status: Status
+    var institution: String
+    var email: String
+    var proof: String
+    var sent: Date
+    var until: Date? = nil
+    var note: String? = nil
+
+    var isValid: Bool { status == .verificado && (until ?? .distantPast) > Date() }
+}
+
+/// A Negocios plan: how many people, the company for the invoice, and who was invited.
+struct Team: Codable, Equatable {
+    var seats: Int = 2
+    var name: String = ""
+    var rif: String = ""
+    var members: [String] = []
 }
 
 /// How fast Lithium speaks in a live conversation.
@@ -797,9 +893,6 @@ struct AdminConfig: Codable, Equatable {
     var fastCap: Int
     var margin: Double
     var enabledEngines: Set<Engine>
-    /// Image and video credits per month, and what one credit costs with the provider.
-    var creditsCap: Int
-    var creditCost: Double
     /// The Lithium server: its address and the app key chosen when it was created. Empty means demo answers.
     var serverURL: String? = nil
     var serverKey: String? = nil
@@ -807,7 +900,7 @@ struct AdminConfig: Codable, Equatable {
     var webAppURL: String? = nil
 
     static let defaults = AdminConfig(priceMonthly: 12, priceWeekly: 4, advCap: 65, weekCap: 450, fastCap: 200,
-                                      margin: 60, enabledEngines: Set(Engine.allCases), creditsCap: 100, creditCost: 0.021)
+                                      margin: 60, enabledEngines: Set(Engine.allCases))
 
     /// Dollars per million tokens for DeepSeek V4.1 Flash (October 2026),
     /// with 60% of the input cached and 85% of use off-peak in Venezuela.
@@ -820,9 +913,8 @@ struct AdminConfig: Codable, Equatable {
 
     /// Text cost if someone uses the whole weekly limit every week.
     var maxTextCost: Double { Double(weekCap * 4 * 2000) / 1_000_000 * Self.costPerMillionTokens }
-    /// Image and video cost if someone uses all their credits.
-    var maxMediaCost: Double { Double(creditsCap) * creditCost }
-    var maxTotalCost: Double { maxTextCost + maxMediaCost }
+    /// Images are counted inside the same usage limits, so the text worst case is the whole worst case.
+    var maxTotalCost: Double { maxTextCost }
     /// True when even a subscriber who uses everything stays within the budget.
     var worstCaseFits: Bool { maxTotalCost <= computeBudget + 0.000_001 }
 }

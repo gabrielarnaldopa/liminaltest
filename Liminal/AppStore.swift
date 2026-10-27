@@ -54,7 +54,7 @@ final class AppStore {
     var isTemporary: Bool
     var isStreaming = false
     var attachments: [Attachment] = []
-    /// Set while the composer creates an image or a video instead of a text answer.
+    /// Set while the composer creates an image instead of a text answer.
     var creating: CreationKind? = nil
     /// The next message searches the web and shows sources.
     var searchWeb = false
@@ -66,6 +66,11 @@ final class AppStore {
     var showConnectors = false
     /// Shows the live conversation screen.
     var showVoice = false
+    /// Raised by the widgets: put the cursor in the composer, or open the camera, on the screen that shows.
+    var wantsFocus = false
+    var wantsCamera = false
+    /// Settings opens straight on one of its pages (liminal://ajustes/conectores, the usage widget…).
+    var openSettingsPage: SettingsRoute? = nil
     /// The side menu on iPhone (on iPad, a request to show or hide the sidebar column).
     var drawerOpen = false
     /// The settings sheet.
@@ -83,6 +88,10 @@ final class AppStore {
     var server: ServerInfo? = nil
     /// Devices where the account is signed in.
     var devices: [DeviceInfo]? = nil
+    /// What the server said about the connectors: which ones it has turned on, or why it could not say.
+    var connectorStatus: ConnectorStatus? = nil
+    /// The messages sent with each answer, to place the summary when the server shortens a long chat.
+    @ObservationIgnored var sentLineIDs: [UUID: [UUID]] = [:]
     /// The signed-in account's email, set by the root view, for the device list.
     var accountEmail: String? = nil
     /// Another device signed this one out: the root view signs out.
@@ -215,6 +224,7 @@ final class AppStore {
         } else {
             Task.detached(priority: .utility) { await StateFile.shared.queue(snapshot, to: url) }
         }
+        publishWidgets(now: wait)
     }
 
     func resetDemo() {
@@ -240,7 +250,6 @@ final class AppStore {
     // Limits come from the token meters (see Extras.swift): one measure for the whole plan.
     var advLeft: Int { usageBlock(tier: .adv) == nil ? 99 : 0 }
     var fastLeft: Int { usageBlock(tier: .fast) == nil ? 99 : 0 }
-    var creditsLeft: Int { max(0, self.usage.creditsCap - self.usage.credits) }
 
     var enabledEngines: [Engine] {
         Engine.allCases.filter { self.admin.enabledEngines.contains($0) }
@@ -267,10 +276,6 @@ final class AppStore {
         if now > self.usage.weekResetAt {
             self.usage.week = 0
             self.usage.weekResetAt = now.addingTimeInterval(7 * 86400)
-        }
-        if now > self.usage.creditsResetAt {
-            self.usage.credits = 0
-            self.usage.creditsResetAt = now.addingTimeInterval(30 * 86400)
         }
         let today = Self.dayKey(now)
         if self.usage.fastDay != today {
@@ -434,7 +439,7 @@ final class AppStore {
             bot.searchedWeb = true
             bot.sources = Replies.sources(for: text, mode: mode)
         }
-        if !isTemporaryChat, !text.isEmpty, let memory = captureMemory(from: text) {
+        if !isTemporaryChat, !text.isEmpty, LithiumClient(admin: self.admin) == nil, let memory = captureMemory(from: text) {
             bot.savedMemory = memory
         }
         let botID = bot.id
@@ -541,16 +546,24 @@ final class AppStore {
         }
     }
 
-    /// Creates an image or a video and charges its credits.
+    /// Creates an image. It is counted in the usage (session and week) like the tokens of an answer.
     private func create(_ kind: CreationKind, from text: String) {
         guard !text.isEmpty else {
-            show("Describe lo que quieres crear.")
+            show("Describe la imagen que quieres crear.")
             return
         }
-        guard creditsLeft >= kind.credits else {
-            show(creditsLeft > 0
-                 ? "Te quedan \(creditsLeft) créditos y \(kind.name.lowercased()) usa \(kind.credits). Puedes sumar un paquete en Ajustes › Plan y pagos."
-                 : "Usaste todos tus créditos del mes. Puedes sumar un paquete en Ajustes › Plan y pagos.")
+        if weekPercent >= 100 {
+            show("Llegaste al límite de esta semana. Se recarga \(Fmt.relative(self.usage.weekResetAt)).")
+            return
+        }
+        if sessionPercent >= 100 {
+            show("Llegaste al límite de esta sesión. Se recarga \(Fmt.relative(self.usage.sessionResetAt ?? Date())).")
+            return
+        }
+        // With a real server, only real images: no stand-in drawings.
+        let client = LithiumClient(admin: self.admin)
+        if client != nil, server?.images == false {
+            show("Crear imágenes todavía no está disponible. Inténtalo más tarde.")
             return
         }
         let chatID: UUID
@@ -568,14 +581,13 @@ final class AppStore {
         self.chats[index].messages.append(Message(role: .user, text: text))
         var bot = Message(role: .bot, text: "", tier: self.prefs.tier, effort: self.prefs.effort,
                           engine: self.prefs.engine, mode: mode)
-        bot.kind = kind
+        bot.kind = .image
         bot.prompt = text
         bot.seed = Self.seed(for: text + "\(Date().timeIntervalSince1970)")
         bot.isPending = true
         let botID = bot.id
         self.chats[index].messages.append(bot)
         self.chats[index].updated = Date()
-        self.usage.credits += kind.credits
 
         draft = ""
         attachments = []
@@ -584,22 +596,46 @@ final class AppStore {
         route = .chat(chatID)
 
         let started = Date()
-        live.start(kind == .image ? .image : .video, chatID: chatID, state: .init(
+        live.start(.image, chatID: chatID, state: .init(
             phase: .working, title: kind.activityTitle, detail: text.clipped(), startedAt: started,
             endsAt: started.addingTimeInterval(Double(kind.delayMilliseconds) / 1000)))
         live.beginBackgroundWork()
 
         streamTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(kind.delayMilliseconds))
+            var file: String?
+            var cost = CreationKind.imageCost
+            var failure: String?
+            if let client {
+                do {
+                    let made = try await client.image(prompt: text)
+                    file = ImageFiles.save(made.data, id: botID)
+                    cost = made.cost
+                    if file == nil { failure = "No se pudo guardar la imagen en el teléfono." }
+                } catch {
+                    failure = (error as? LithiumClient.Failure)?.message ?? "No se pudo crear la imagen. Revisa tu conexión e inténtalo otra vez."
+                }
+            } else {
+                // Demonstration: no image server yet, so a drawing made from the text stands in.
+                try? await Task.sleep(for: .milliseconds(kind.delayMilliseconds))
+            }
             guard let self, !Task.isCancelled else { return }
             self.updateMessage(chatID: chatID, messageID: botID) { message in
                 message.isPending = false
-                message.text = kind.doneText
+                if let failure {
+                    message.stopped = true
+                    message.text = failure + " No se descontó de tu uso."
+                } else {
+                    message.text = kind.doneText
+                    message.imageFile = file
+                }
             }
+            if failure == nil { self.addImageUsage(cost) }
             self.isStreaming = false
             self.streamingChatID = nil
             self.scheduleSave()
-            self.live.finish(.init(phase: .done, title: kind.readyTitle, detail: text.clipped(), startedAt: started, endsAt: nil))
+            self.live.finish(.init(phase: failure == nil ? .done : .cancelled,
+                                   title: failure == nil ? kind.readyTitle : "No se pudo crear la imagen",
+                                   detail: text.clipped(), startedAt: started, endsAt: nil))
             self.live.endBackgroundWork()
         }
     }
@@ -627,7 +663,7 @@ final class AppStore {
         isStreaming = false
         if let kind = live.kind, kind != .voice {
             live.finish(.init(phase: .cancelled, title: kind == .answer ? "Respuesta detenida" : "Creación cancelada",
-                              detail: kind == .answer ? "" : "No se usaron créditos.", startedAt: Date(), endsAt: nil),
+                              detail: kind == .answer ? "" : "No se descontó de tu uso.", startedAt: Date(), endsAt: nil),
                         keepFor: 0)
         }
         for c in self.chats.indices {
@@ -636,10 +672,9 @@ final class AppStore {
                 self.chats[c].messages[m].isPending = false
                 self.chats[c].messages[m].isStreaming = false
                 self.chats[c].messages[m].stopped = true
-                if let kind = self.chats[c].messages[m].kind {
-                    // Nothing was created, so the credits go back.
-                    self.usage.credits = max(0, self.usage.credits - kind.credits)
-                    self.chats[c].messages[m].text = "Creación cancelada. No se usaron créditos."
+                if self.chats[c].messages[m].kind != nil {
+                    // Nothing was created, so nothing is counted.
+                    self.chats[c].messages[m].text = "Creación cancelada. No se descontó de tu uso."
                 } else if self.chats[c].messages[m].text.isEmpty {
                     self.chats[c].messages[m].text = "Respuesta detenida antes de empezar."
                 }
@@ -651,7 +686,8 @@ final class AppStore {
     func regenerate(chatID: UUID) {
         guard !isStreaming, let index = self.chats.firstIndex(where: { $0.id == chatID }) else { return }
         if let last = self.chats[index].messages.last, last.role == .bot {
-            creating = last.kind
+            creating = last.kind.map { _ in CreationKind.image }
+            if let file = last.imageFile { ImageFiles.remove([file]) }
             self.chats[index].messages.removeLast()
         }
         guard let lastUser = self.chats[index].messages.popLast() else { return }
@@ -744,7 +780,7 @@ final class AppStore {
         }
     }
 
-    private func updateMessage(chatID: UUID, messageID: UUID, _ change: (inout Message) -> Void) {
+    func updateMessage(chatID: UUID, messageID: UUID, _ change: (inout Message) -> Void) {
         guard let c = self.chats.firstIndex(where: { $0.id == chatID }),
               let m = self.chats[c].messages.firstIndex(where: { $0.id == messageID }) else { return }
         change(&self.chats[c].messages[m])
@@ -892,18 +928,27 @@ final class AppStore {
     func serverRequest(chatID: UUID, before messageID: UUID?, voice: Bool) -> LithiumClient.Request {
         let prefs = self.prefs
         let current = chat(chatID)
+        let all = current?.messages ?? []
+        let end = messageID.flatMap { id in all.firstIndex { $0.id == id } } ?? all.count
+        // A long chat keeps a summary of its older part: from there on, the messages go in full.
+        let memoStart: Int? = voice ? nil : current?.memo.flatMap { memo in all.firstIndex { $0.id == memo.from } }.flatMap { $0 < end ? $0 : nil }
         var lines: [LithiumClient.Request.Line] = []
-        for message in current?.messages ?? [] {
-            if let messageID, message.id == messageID { break }
+        var ids: [UUID] = []
+        for message in all[(memoStart ?? 0)..<end] {
             if message.kind != nil || message.isPending { continue }
             var content = message.role == .user ? (message.prompt ?? message.text) : message.text
             if message.role == .user { content += Replies.filesForModel(message.files) }
+            if message.role == .bot, let images = message.images, !images.isEmpty {
+                content += "\n\n[Creaste \(images.count == 1 ? "una imagen" : "\(images.count) imágenes"): \(images.map(\.prompt).joined(separator: " · ").prefix(400))]"
+            }
             if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
             lines.append(.init(role: message.role == .user ? "user" : "assistant", content: String(content.prefix(24_000))))
+            ids.append(message.id)
         }
+        if let messageID, !voice { sentLineIDs[messageID] = Array(ids.suffix(24)) }
         let year = Calendar.current.component(.year, from: self.pay.rateDate)
         let usesMemory = prefs.memory && current?.isTemporary != true
-        return LithiumClient.Request(
+        var request = LithiumClient.Request(
             tier: prefs.tier.rawValue, effort: prefs.effort.rawValue, mode: (current?.mode ?? mode).rawValue,
             lang: prefs.language, tone: prefs.tone.rawValue, name: prefs.name, custom: prefs.custom, voice: voice,
             memories: usesMemory ? self.memories.suffix(30).map(\.text) : [],
@@ -912,6 +957,16 @@ final class AppStore {
             browse: voice ? BrowseMode.off.rawValue : (prefs.browse ?? .ask).rawValue,
             allowSearch: prefs.allowSearch ?? false,
             allowedHosts: prefs.allowedHosts ?? [])
+        guard !voice else { return request }
+        // The harness: memory Lithium keeps by itself, images inside answers, the summary, the connected apps.
+        request.memoryOn = usesMemory
+        if server?.images == true && sessionPercent < 100 && weekPercent < 100 { request.canImage = true }
+        if memoStart != nil, let memo = current?.memo { request.summary = memo.text }
+        if prefs.allowWrites == true { request.allowWrites = true }
+        request.conn = connectorsForModel()
+        let mcp = mcpForModel()
+        if !mcp.isEmpty { request.mcp = mcp }
+        return request
     }
 
     /// Checks the address and key typed in the admin panel with a one-word question.
@@ -955,7 +1010,7 @@ final class AppStore {
         "i" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     }
 
-    private func message(_ chatID: UUID, _ messageID: UUID) -> Message? {
+    func message(_ chatID: UUID, _ messageID: UUID) -> Message? {
         chat(chatID)?.messages.first { $0.id == messageID }
     }
 
@@ -1012,9 +1067,18 @@ final class AppStore {
                 message.tools = Self.merged(message.tools ?? [], [step])
             }
             if tracked, step.isBusy, live.kind == .answer, var state = live.current {
-                state.title = step.isSearch ? "Buscando en internet" : "Leyendo \(step.siteHost)"
+                state.title = step.isSearch ? "Buscando en internet" : step.isBrowsing ? "Leyendo \(step.siteHost)"
+                    : String((step.line ?? "Trabajando…").replacingOccurrences(of: "…", with: ""))
                 live.update(state)
             }
+        case .memory(let memory):
+            applyServerMemory(memory, chatID: chatID, botID: botID)
+        case .compact(let compact):
+            applyCompact(compact, chatID: chatID, botID: botID)
+        case .image(let image):
+            applyServerImage(image, chatID: chatID, botID: botID)
+        case .connectorsMissing(let ids):
+            connectionsLost(ids, chatID: chatID, botID: botID)
         case .sources(let links):
             updateMessage(chatID: chatID, messageID: botID) { message in
                 message.links = Self.merged(message.links ?? [], links)
@@ -1040,6 +1104,7 @@ final class AppStore {
                 if let ask = snapshot.ask { message.ask = ask }
                 if let notice = snapshot.notice { message.notice = notice }
             }
+            applyExtras(of: snapshot, chatID: chatID, botID: botID)
         case .vision(let texts):
             if let ci = self.chats.firstIndex(where: { $0.id == chatID }),
                let bi = self.chats[ci].messages.firstIndex(where: { $0.id == botID }), bi > 0 {
@@ -1265,6 +1330,7 @@ final class AppStore {
             message.isReading = false
             message.isStreaming = false
         }
+        applyExtras(of: snapshot, chatID: chatID, botID: botID)
         if streamingChatID == chatID {
             streamTask?.cancel()
             endStreaming()
@@ -1296,7 +1362,9 @@ final class AppStore {
             for host in ask.hosts where !hosts.contains(host) { hosts.append(host) }
             self.prefs.allowedHosts = hosts
             if ask.wantsSearch { self.prefs.allowSearch = true }
-            show(ask.hosts.isEmpty ? "Listo: Lithium buscará sin preguntarte." : "Listo: Lithium entrará a ese sitio sin preguntarte.")
+            if !ask.writes.isEmpty { self.prefs.allowWrites = true }
+            show(!ask.writes.isEmpty ? "Listo: \(Brand.modelName) hará estos cambios sin preguntarte. Lo cambias en Ajustes › Conectores."
+                 : ask.hosts.isEmpty ? "Listo: \(Brand.modelName) buscará sin preguntarte." : "Listo: \(Brand.modelName) entrará a ese sitio sin preguntarte.")
         }
         let jobID = Self.newJobID()
         let base = current.text
@@ -1433,10 +1501,50 @@ final class AppStore {
     }
 
     /// Links from the Dynamic Island: liminal://chat/<id> and liminal://voice.
+    /// Links from the widgets and the Dynamic Island (liminal://…).
     func open(_ url: URL) {
-        guard url.scheme == "liminal" else { return }
-        if url.host == "chat", let id = UUID(uuidString: url.lastPathComponent), chat(id) != nil {
-            if !showVoice { route = .chat(id) }
+        guard url.scheme == "liminal", !showVoice else { return }
+        drawerOpen = false
+        switch url.host {
+        case "chat":
+            if let id = UUID(uuidString: url.lastPathComponent), chat(id) != nil {
+                showSettings = false
+                route = .chat(id)
+            }
+        case "new":
+            showSettings = false
+            newChat()
+            wantsFocus = true
+        case "voice":
+            showSettings = false
+            newChat()
+            startVoice()
+        case "camera":
+            showSettings = false
+            newChat()
+            wantsCamera = true
+        case "image":
+            showSettings = false
+            newChat()
+            creating = .image
+            wantsFocus = true
+        case "tasa":
+            showSettings = false
+            newChat()
+            draft = "Convierte a bolívares con la tasa BCV de hoy: "
+            wantsFocus = true
+        case "plan":
+            openSettingsPage = .plan
+            showSettings = true
+        case "ajustes":
+            // liminal://ajustes or liminal://ajustes/conectores
+            openSettingsPage = SettingsRoute(rawValue: url.lastPathComponent)
+            showSettings = true
+        case "conectado":
+            // back from Google or Notion when the sign-in page opened outside the app
+            Task { await finishConnect(url) }
+        default:
+            break
         }
     }
 
@@ -1511,6 +1619,7 @@ final class AppStore {
 
     // MARK: - Connectors
 
+    /// Demonstration only (without a server): the switches show how it would look.
     func toggleConnector(_ kind: ConnectorKind) {
         if self.connectors.contains(kind) {
             self.connectors.remove(kind)
@@ -1521,20 +1630,33 @@ final class AppStore {
         }
     }
 
-    /// Returns an error message, or nil when it was added.
-    func addCustomConnector(name: String, url: String) -> String? {
+    /// Returns an error message, or nil when it was added (and, with a server, tries it right away).
+    func addCustomConnector(name: String, url: String, token: String = "") -> String? {
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else { return "Ponle un nombre al conector." }
         guard cleanURL.hasPrefix("https://"), URL(string: cleanURL)?.host?.contains(".") == true else {
             return "La dirección tiene que empezar por https://"
         }
-        self.customConnectors.append(CustomConnector(name: cleanName, url: cleanURL))
-        show("Agregaste \(cleanName)")
+        guard self.customConnectors.count < 5 else { return "Puedes tener hasta 5 conectores propios." }
+        var connector = CustomConnector(name: String(cleanName.prefix(40)), url: cleanURL)
+        if !cleanToken.isEmpty {
+            Keychain.saveSecret(String(cleanToken.prefix(2000)), account: "mcp-" + connector.id.uuidString)
+            connector.hasToken = true
+        }
+        self.customConnectors.append(connector)
+        if serverReady {
+            show("Probando \(connector.name)…")
+            Task { await testCustomConnector(connector.id) }
+        } else {
+            show("Agregaste \(cleanName)")
+        }
         return nil
     }
 
     func removeCustomConnector(_ id: UUID) {
+        Keychain.deleteSecret(account: "mcp-" + id.uuidString)
         self.customConnectors.removeAll { $0.id == id }
     }
 
@@ -1576,10 +1698,35 @@ final class AppStore {
     /// The chosen plan is paid for a year.
     var isAnnual: Bool { (self.prefs.annual ?? false) && self.prefs.plan.hasAnnual }
 
-    var planPrice: Double { self.prefs.plan.price(annual: isAnnual, admin: self.admin) }
+    /// People paid for in a Negocios plan (at least 2).
+    var seats: Int { max(2, self.prefs.team?.seats ?? 2) }
 
-    /// For example "Mensual 5× anual".
-    var planLabel: String { self.prefs.plan.name + (isAnnual ? " anual" : "") }
+    var planPrice: Double {
+        self.prefs.plan.price(annual: isAnnual, admin: self.admin) * Double(self.prefs.plan.isTeam ? seats : 1)
+    }
+
+    /// For example "Mensual 5× anual" or "Negocios · 3 personas".
+    var planLabel: String {
+        self.prefs.plan.name + (self.prefs.plan.isTeam ? " · \(seats) personas" : "") + (isAnnual ? " anual" : "")
+    }
+
+    /// The Estudiantes plan can be paid once studying is verified.
+    var canPay: Bool { !self.prefs.plan.needsStudentCheck || (self.prefs.student?.isValid ?? false) }
+
+    /// Sends the proof of studying. It is checked in Administración (in less than 48 hours).
+    func sendStudentCheck(institution: String, email: String, proof: String) {
+        self.prefs.student = StudentCheck(status: .revision, institution: institution, email: email, proof: proof, sent: Date())
+        show("Recibido. Lo revisamos en menos de 48 horas.")
+    }
+
+    func reviewStudentCheck(approve: Bool) {
+        guard var check = self.prefs.student else { return }
+        check.status = approve ? .verificado : .rechazado
+        check.until = approve ? Date().addingTimeInterval(365 * 86400) : nil
+        check.note = approve ? nil : "El documento no se lee bien o no está vigente. Puedes mandar otro."
+        self.prefs.student = check
+        show(approve ? "Estudiante verificado por un año." : "Verificación rechazada.")
+    }
 
     /// Show «Pagar en la web» next to paying with Apple.
     var showsWebPay: Bool { Brand.webPayButton }
@@ -1588,8 +1735,9 @@ final class AppStore {
     func webPayURL(plan: PlanKind, annual: Bool) -> URL? {
         let base = self.admin.webAppURL ?? Brand.webApp
         guard var parts = URLComponents(string: base), parts.scheme?.hasPrefix("http") == true else { return nil }
-        var handoff: [String: Any] = ["email": accountEmail ?? "", "name": self.prefs.name,
-                                      "pay": ["plan": plan.rawValue, "annual": annual && plan.hasAnnual]]
+        var payment: [String: Any] = ["plan": plan.rawValue, "annual": annual && plan.hasAnnual]
+        if plan.isTeam { payment["seats"] = seats }
+        var handoff: [String: Any] = ["email": accountEmail ?? "", "name": self.prefs.name, "pay": payment]
         if let url = self.admin.serverURL, let key = self.admin.serverKey { handoff["api"] = ["url": url, "key": key] }
         guard let data = try? JSONSerialization.data(withJSONObject: handoff) else { return nil }
         parts.fragment = "lm=" + data.base64EncodedString()
@@ -1694,6 +1842,7 @@ final class AppStore {
     }
 
     func deleteChat(_ id: UUID) {
+        if let chat = chat(id) { ImageFiles.remove(chat.messages.compactMap(\.imageFile) + chat.messages.flatMap { ($0.images ?? []).compactMap(\.file) }) }
         self.chats.removeAll { $0.id == id }
         if case .chat(let current)? = route, current == id { route = .home }
         show("Chat eliminado")
@@ -1702,6 +1851,7 @@ final class AppStore {
     func deleteAllChats() {
         stop()
         self.chats.removeAll()
+        ImageFiles.removeAll()
         route = .home
         show("Borraste todos tus chats")
     }
@@ -1791,7 +1941,6 @@ final class AppStore {
         self.usage.advCap = config.advCap
         self.usage.weekCap = config.weekCap
         self.usage.fastCap = config.fastCap
-        self.usage.creditsCap = config.creditsCap
         if !config.enabledEngines.contains(self.prefs.engine), let first = enabledEngines.first {
             self.prefs.engine = first
         }

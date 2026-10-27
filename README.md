@@ -4,6 +4,24 @@ App de chat en SwiftUI (iOS 17 o superior): inicio de sesión de administración
 
 ## Novedades de esta versión
 
+- **Ajustes por dentro, todos con el diseño nuevo:** General, Apariencia, Modelos y modos, Navegación, Voz, Memoria, Conectores, Privacidad, Cuenta, Puntos y **Plan y pagos** (con su hoja «Elige cómo pagar», la verificación de estudiante y el equipo de Negocios) usan las mismas tarjetas blancas que la portada de Ajustes (adiós a las listas grises). Opciones en botones de cápsula, menús que muestran el valor elegido, interruptores con ícono y notas debajo de cada tarjeta. En Apariencia, el tema se elige con tres miniaturas (Sistema, Claro y Oscuro) que muestran cómo se ve el chat.
+- **Conectores de verdad:** en Ajustes › Conectores, **Conectar** abre la página de Google o de Notion en una ventana segura y vuelve sola a Kuolki. Se ve con qué cuenta quedó conectado cada servicio; se pone en pausa con el interruptor o se desconecta (el acceso se borra del servidor y de Google). Lithium busca y lee tus documentos de Drive, tus correos, tu agenda y tus páginas de Notion; **crear un evento o dejar un borrador de correo siempre pide permiso** (o no, si activas «Hacer cambios sin preguntar»). La llave de este iPhone y las claves de tus MCP van en el Llavero.
+- **Tus propios conectores (MCP)** con clave opcional: al agregarlos se prueban y se ve cuántas herramientas tienen; se pausan o se quitan desde el menú «…».
+- **Un chat más capaz:** Lithium usa varias herramientas a la vez y muestra cada paso con su ícono (Drive, Gmail, Calendar, Notion, calculadora, memoria, imágenes). Calcula exacto, guarda y olvida datos de tu memoria por su cuenta (con «Deshacer» debajo de la respuesta), crea imágenes dentro de la respuesta y, cuando un chat se hace muy largo, resume lo anterior para seguir sin cortarse (verás una línea «Lo anterior quedó resumido»).
+
+- **Widgets** para la pantalla de inicio y la pantalla bloqueada (mantén presionado el inicio › + › Kuolki):
+  - **Pregúntale a Lithium** (pequeño y mediano): abre un chat nuevo con el teclado listo; el mediano trae además Hablar, Foto e Imagen. En la pantalla bloqueada, un botón redondo o rectangular.
+  - **Tu uso** (pequeño y mediano): la sesión de 5 horas en un anillo y la semana en una barra, con la hora en que se recargan. Se pone en 0 sola cuando empieza la sesión nueva. En la pantalla bloqueada, un medidor.
+  - **Tasa BCV** (pequeño y en la pantalla bloqueada): el euro y el dólar del día; al tocarla abre un chat para convertir un monto.
+  - **Chats recientes** (mediano y grande): tus últimos chats, un toque para volver a cada uno, y + para uno nuevo.
+- **Planes Estudiantes y Negocios.** Estudiantes: el Mensual a $6 al mes ($60 al año), después de verificar con correo de estudiante o foto del carnet (se revisa en Administración › Pagos). Negocios: $20 por persona al mes ($200 al año), desde 2 personas, 1,5 veces el uso del Mensual, con equipo, RIF para la factura e invitaciones; se paga en la web.
+
+- **Menú lateral como el de Claude:** la pantalla se desliza a la derecha con las esquinas redondeadas y deja ver el menú debajo. Se abre y se cierra con la misma animación, deslizando o tocando (ya no desaparece de golpe al deslizar). Arriba el nombre y un botón redondo de buscar; abajo tu cuenta y un botón **Nuevo chat**; los chats en «Recientes» con su ícono.
+- **Imágenes reales y sin créditos:** se quitaron los créditos, los paquetes y el video. Cada imagen se descuenta de tu uso (sesión y semana) como los tokens, unos $0,005 cada una. Con el servidor conectado (y `IMAGE_API_KEY` puesta) las imágenes son reales: se guardan en el iPhone y se comparten o guardan en Fotos con el botón de descargar.
+- **Ya no se encima el texto:** las tablas tienen columnas de ancho fijo, y el chat usa una lista normal en lugar de una perezosa (la perezosa podía dibujar un mensaje encima de otro mientras las respuestas cambiaban de tamaño).
+- **Inicio centrado de verdad**, con el aura detrás del logo (ya no sale un cuadro rosado) y una barra de arriba que tapa bien lo que pasa por debajo.
+- **Más fluida:** el aura de color ya no usa desenfoque en vivo (era lo que más costaba al mover el menú) y la barra de uso no muestra un punto cuando está en 0 %.
+
 - **Apariencia que funciona al instante:** el tema (Sistema, Claro, Oscuro), la letra y el tamaño cambian en el momento, también dentro de Ajustes. Tres letras: **Kuolki** (Bricolage Grotesque), **Sistema** (la del iPhone) y **Clásica** (con serifa). La vista previa muestra un chat real con lo que elegiste. El tamaño ahora se nota más (Pequeña, Normal, Grande).
 - **Más rápida:** cada parte de los datos (chats, ajustes, uso, plan…) se observa por separado, así que escribir o recibir una respuesta ya no redibuja toda la app; el guardado va en segundo plano. El menú lateral es sólido (sin cristal ni sombra en vivo), no mueve la pantalla de atrás y solo se dibuja cuando se ve: sigue el dedo sin tirones.
 - **Pantalla de carga** de 0,8 s con el logo y el nombre de Kuolki.
@@ -33,6 +51,28 @@ App de chat en SwiftUI (iOS 17 o superior): inicio de sesión de administración
 - Investigación a fondo (con /investigar o en el menú +), gráficos y calculadoras dentro de las respuestas.
 - El uso se mide en tokens y se muestra en porcentaje: la sesión de 5 horas y la semana.
 - Se quitó Telegram.
+
+## Probar en el simulador (con capturas)
+
+En un Mac con Xcode, abre Terminal en esta carpeta y escribe:
+
+```
+bash probar-simulador.sh
+```
+
+Compila la app para el simulador, abre un iPhone, entra ya con una sesión de prueba (solo existe en las compilaciones de prueba, nunca en el `.ipa`) y recorre el inicio, el chat y cada página de Ajustes en tema claro, en oscuro y con la letra muy grande. Revisa que la app no se cierre sola y deja todo en `capturas/index.html`. Si algo no compila, muestra los errores.
+
+En GitHub lo mismo corre solo: el flujo **Compilar IPA** tiene ahora un segundo paso, **probar**, que sube las capturas como `Kuolki-capturas`.
+
+Cada página de Ajustes también se abre con un enlace: `liminal://ajustes/conectores`, `liminal://ajustes/plan`, `liminal://ajustes/memoria`…
+
+## Widgets: el App Group
+
+La app y los widgets comparten los datos (tu uso, la tasa y los chats recientes) con el App Group `group.app.liminal.Liminal`. Ya está puesto en `Config/Liminal.entitlements` y `Config/LiminalWidgets.entitlements`.
+
+- **En Xcode con tu cuenta:** en cada objetivo (Liminal y LiminalWidgets) › Signing & Capabilities, revisa que aparezca **App Groups** con ese grupo marcado. Si Xcode dice que el grupo ya existe en otra cuenta, cambia el nombre en los dos archivos `.entitlements` y en `Shared/WidgetData.swift` (`group`).
+- **Con AltServer:** `compilar-ipa.sh` y la compilación de GitHub dejan el permiso dentro de la app para que AltServer registre el grupo al firmarla.
+- Si el grupo no está, los widgets igual funcionan como accesos rápidos, pero sin tus datos (dicen «Abre Kuolki…»).
 
 ## Abrir en Xcode
 
@@ -100,13 +140,12 @@ Abre Terminal en esta carpeta y escribe `bash compilar-ipa.sh`. Deja `Kuolki.ipa
 - Detrás funcionan DeepSeek V4 Pro (principal), Qwen y GLM (respaldo). Solo los ves en Administración › Planes; la app no nombra ninguna otra IA.
 - Sus licencias abiertas (MIT y Apache 2.0) no piden mostrar sus nombres en la app.
 
-## Imágenes y video
+## Imágenes
 
-- Se pagan con créditos: 100 al mes en el plan mensual. Una imagen usa 1 crédito y un video de 5 segundos (720p), 5.
-- Un crédito le cuesta a Kuolki unos $0,021 con el proveedor. Aunque alguien use todo, el peor caso es $2,02 de texto más $2,10 de imágenes y video: $4,12 de los $4,40 de presupuesto, así que se mantiene el 60% de margen.
-- Paquete extra: 100 créditos por $6.
-- Los créditos, su costo y el precio se ajustan en Administración › Planes, y la app avisa si el peor caso deja de caber.
-- Por ahora las imágenes y los videos son vistas previas de demostración: se vuelven reales al conectar el servidor.
+- No hay créditos ni paquetes: cada imagen se descuenta de la sesión de 5 horas y de la semana, igual que los tokens de una respuesta. Cuesta unos $0,005 (Z-Image Turbo, licencia Apache 2.0, en fal.ai), así que cabe en el mismo presupuesto del plan.
+- En Ajustes › Plan y pagos se ve cuántas imágenes creaste esta semana.
+- Para que sean reales, el servidor necesita `IMAGE_API_KEY` (ver LEEME-VPS del servidor). Sin servidor, la app muestra un dibujo de demostración.
+- Ya no se crean videos; los chats viejos con videos se ven como imagen.
 
 ## Archivos, búsqueda, conectores y exportar
 
@@ -114,7 +153,7 @@ Abre Terminal en esta carpeta y escribe `bash compilar-ipa.sh`. Deja `Kuolki.ipa
 - **Lectura en el teléfono:** PDF (texto y páginas con PDFKit), duración de audios, tamaño y miniatura de fotos. Los Word y Excel se leen en el servidor cuando esté conectado.
 - **Exportar:** cada respuesta se descarga como PDF o Word (.docx) y se abre en un editor para corregirla antes. Se comparte con la hoja de iOS: Archivos, WhatsApp, imprimir…
 - **Documentos:** cuando pides un Word, un PDF o un documento, Lithium lo escribe completo empezando con `# Título` y debajo aparece una tarjeta con **Word**, **PDF** y **Editar**. El Word sale con estilos de título y secciones (se ven en el panel de navegación de Word), negritas y tablas.
-- **Conectores (MCP):** Google Drive, Gmail, Google Calendar, Notion, WhatsApp Business e Instagram, más servidores MCP propios. La autorización real de cada servicio llega con el servidor.
+- **Conectores:** Google Drive, Gmail, Google Calendar y Notion, con la autorización real de cada servicio (el servidor necesita las claves de Google y Notion: ver la sección Conectores de `LEEME-VPS.md`). WhatsApp Business e Instagram aparecen como «Próximamente». Más tus propios servidores MCP (https), con clave opcional.
 - **Memoria:** por temas (sobre ti, tu negocio, cómo te gusta que responda), con «recuerda que…» en el chat, editar, borrar y deshacer.
 - La app pide permiso de cámara y micrófono la primera vez que se usan.
 
@@ -131,7 +170,7 @@ La app vende los planes como suscripciones de la App Store (StoreKit 2). Para qu
 
 1. Firma el **Paid Applications Agreement** en App Store Connect › Business, con tus datos bancarios y fiscales. Si tu banco no aparece en la lista, Apple no puede pagarte ahí.
 2. Inscríbete en el **App Store Small Business Program**: Apple cobra 15 % en vez de 30 %.
-3. En App Store Connect › tu app › Suscripciones, crea un grupo llamado **Kuolki** con estas 7 suscripciones (los códigos tienen que ser exactamente estos):
+3. En App Store Connect › tu app › Suscripciones, crea un grupo llamado **Kuolki** con estas 9 suscripciones (los códigos tienen que ser exactamente estos):
 
 | Código del producto | Plan | Duración | Precio sugerido |
 |---|---|---|---|
@@ -142,6 +181,10 @@ La app vende los planes como suscripciones de la App Store (StoreKit 2). Para qu
 | `kuolki.5x.anual` | Mensual 5× anual | 1 año | $588,00 |
 | `kuolki.20x` | Mensual 20× | 1 mes | $199,00 |
 | `kuolki.20x.anual` | Mensual 20× anual | 1 año | $2.148,00 |
+| `kuolki.estudiante` | Estudiantes | 1 mes | $6,00 |
+| `kuolki.estudiante.anual` | Estudiantes anual | 1 año | $60,00 |
+
+   El plan **Negocios** no se vende con Apple: varias personas y una factura a nombre de la empresa se pagan en la web (Apple lo permite para planes que se venden a organizaciones). En el iPhone ese plan solo muestra «Pagar en la web». El de **Estudiantes** solo deja pagar después de verificar.
 
    Ordénalas en el grupo de mayor a menor (20× anual arriba, Semanal abajo) para que Apple sepa qué es subir o bajar de plan. Puedes poner precios un poco más altos que en la web para cubrir la comisión.
 4. **Para probar sin App Store Connect:** en Xcode, Product › Scheme › Edit Scheme › Run › Options › StoreKit Configuration › elige `Kuolki.storekit` (está junto a este README). Así puedes comprar de prueba en el simulador o en tu iPhone conectado.
@@ -177,6 +220,8 @@ El botón abre en Safari la app web (la dirección de Administración › Kuolki
 | `ChatViews.swift` | Inicio, chat, mensajes, cuadro de texto y Markdown |
 | `ProjectView.swift` | Proyecto con instrucciones, archivos y chats |
 | `SettingsView.swift` | Todos los ajustes |
+| `SettingsKit.swift` | Las piezas de las páginas de Ajustes: tarjetas, filas, interruptores, cápsulas |
+| `Connectors.swift` | Conectores (conectar, pausar, desconectar, MCP propios) y lo que dejan las herramientas: memoria, resumen e imágenes |
 | `AdminView.swift` | Resumen, usuarios, planes y pagos |
 | `AppStore.swift` | Datos, envío de mensajes, límites y guardado |
 | `AuthService.swift` | Inicio de sesión y Llavero |

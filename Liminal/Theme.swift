@@ -74,13 +74,14 @@ enum Palette {
 }
 
 enum StatusLevel {
-    case good, warn, bad
+    case good, warn, bad, neutral
 
     var color: Color {
         switch self {
         case .good: return Palette.green
         case .warn: return Palette.yellow
         case .bad: return Palette.red
+        case .neutral: return Palette.ink3
         }
     }
 

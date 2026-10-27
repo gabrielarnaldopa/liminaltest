@@ -78,6 +78,13 @@ final class AuthService {
             session = nil
             Keychain.deleteSession()
         }
+        #if DEBUG
+        // Only in test builds (never in the .ipa): the simulator test opens the app already signed in.
+        if ProcessInfo.processInfo.arguments.contains("--kuolki-prueba") {
+            let now = Date()
+            session = Session(email: "prueba@kuolki.com", name: "Prueba", role: "admin", start: now, expires: now.addingTimeInterval(3600))
+        }
+        #endif
     }
 
     var isLocked: Bool {
@@ -231,5 +238,54 @@ enum Keychain {
             kSecAttrAccount as String: deviceAccount
         ]
         SecItemDelete(query as CFDictionary)
+    }
+
+    // MARK: Connectors: this device's key and the keys of the person's own MCP servers
+
+    private static let secretService = "app.liminal.connectors"
+
+    static func saveSecret(_ value: String, account: String) {
+        deleteSecret(account: account)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: secretService,
+            kSecAttrAccount as String: account,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecValueData as String: Data(value.utf8)
+        ]
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    static func loadSecret(account: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: secretService,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func deleteSecret(account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: secretService,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
+    /// A random key made once on this iPhone: the server keeps each connected service sealed under it.
+    static func connectorKey() -> String {
+        if let saved = loadSecret(account: "connector-key"), saved.count >= 43 { return saved }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        for i in bytes.indices { bytes[i] = UInt8.random(in: 0...255) }
+        let key = Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        saveSecret(key, account: "connector-key")
+        return key
     }
 }

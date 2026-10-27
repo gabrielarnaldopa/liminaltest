@@ -104,15 +104,22 @@ struct LiquidBackdrop: ViewModifier {
 /// A soft glow of the flame behind the home screen.
 struct Aura: View {
     var body: some View {
+        // Soft glows made of radial gradients, not a blur: a blur is recomputed on every frame
+        // while the screen moves (opening the menu, scrolling), a gradient is drawn once.
         ZStack {
-            Circle().fill(Palette.aura[0].opacity(0.22)).frame(width: 260, height: 260).offset(x: -70, y: 10)
-            Circle().fill(Palette.aura[1].opacity(0.20)).frame(width: 230, height: 230).offset(x: 80, y: -20)
-            Circle().fill(Palette.aura[2].opacity(0.14)).frame(width: 260, height: 260).offset(x: 10, y: 90)
+            glow(Palette.aura[0], 0.22, size: 360).offset(x: -70, y: 10)
+            glow(Palette.aura[1], 0.20, size: 330).offset(x: 80, y: -20)
+            glow(Palette.aura[2], 0.14, size: 360).offset(x: 10, y: 90)
         }
-        .blur(radius: 60)
-        .drawingGroup()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func glow(_ color: Color, _ strength: Double, size: CGFloat) -> some View {
+        Circle()
+            .fill(RadialGradient(colors: [color.opacity(strength), color.opacity(strength * 0.55), color.opacity(0)],
+                                 center: .center, startRadius: 0, endRadius: size / 2))
+            .frame(width: size, height: size)
     }
 }
 

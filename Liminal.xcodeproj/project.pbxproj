@@ -300,6 +300,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Kuolki;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Para tomar fotos de tus apuntes, facturas o productos y enviárselas a Lithium.";
+				CODE_SIGN_ENTITLEMENTS = Config/Liminal.entitlements;
 				INFOPLIST_FILE = "Config/Liminal-Info.plist";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Para grabar notas de voz y hablar con Lithium en la conversación en vivo.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Para convertir tu voz en texto durante la conversación en vivo con Lithium.";
@@ -337,6 +338,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Kuolki;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Para tomar fotos de tus apuntes, facturas o productos y enviárselas a Lithium.";
+				CODE_SIGN_ENTITLEMENTS = Config/Liminal.entitlements;
 				INFOPLIST_FILE = "Config/Liminal-Info.plist";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Para grabar notas de voz y hablar con Lithium en la conversación en vivo.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Para convertir tu voz en texto durante la conversación en vivo con Lithium.";
@@ -369,6 +371,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/LiminalWidgets.entitlements;
 				INFOPLIST_FILE = "Config/LiminalWidgets-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Kuolki;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -396,6 +399,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/LiminalWidgets.entitlements;
 				INFOPLIST_FILE = "Config/LiminalWidgets-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Kuolki;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The side menu: new chat, search, projects, folders and your chats, with your usage and account at the bottom.
-/// On iPhone it slides over the screen (`compact`); on iPad it is the sidebar column.
+/// The side menu, laid out like Claude's: search at the top, projects, folders and recent chats,
+/// and at the bottom your account and a «Nuevo chat» button.
+/// On iPhone it sits under the screen, which slides aside (`compact`); on iPad it is the sidebar column.
 struct SideMenu: View {
     @Environment(AppStore.self) private var store
     @Environment(AuthService.self) private var auth
@@ -24,16 +25,11 @@ struct SideMenu: View {
     private enum RenameTarget { case chat(UUID), folder(UUID) }
     private enum DeleteTarget { case chat(UUID), folder(UUID) }
 
-    private struct ChatGroup {
-        let title: String
-        let chats: [Chat]
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     if searching {
                         results
                     } else {
@@ -44,9 +40,9 @@ struct SideMenu: View {
                             ForEach(pinnedChats) { chat in chatRow(chat) }
                         }
                         foldersSection
-                        ForEach(recentGroups, id: \.title) { group in
-                            SectionTitle(text: group.title)
-                            ForEach(group.chats) { chat in chatRow(chat) }
+                        if !recentChats.isEmpty {
+                            SectionTitle(text: "Recientes")
+                            ForEach(recentChats) { chat in chatRow(chat) }
                         }
                         if store.visibleChats.isEmpty {
                             Text("Tus chats aparecen aquí.")
@@ -57,12 +53,13 @@ struct SideMenu: View {
                         }
                     }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .padding(.bottom, 16)
             }
             .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.hidden)
-            footer
+            // The list runs under the account bar, which fades it out.
+            .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         }
         .sheet(isPresented: $showNewProject) {
             ProjectEditor(projectID: nil) { id in
@@ -100,10 +97,10 @@ struct SideMenu: View {
             HStack(spacing: 9) {
                 LogoMark()
                     .fill(Palette.ink)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 24, height: 24)
                     .accessibilityHidden(true)
                 Text("Kuolki")
-                    .font(.k(.title3).weight(.semibold))
+                    .font(.k(.title2).weight(.semibold))
                     .foregroundStyle(Palette.ink)
                 Spacer(minLength: 8)
                 if searching {
@@ -112,12 +109,29 @@ struct SideMenu: View {
                             searching = false
                             search = ""
                         }
+                        searchFocused = false
                     }
                     .font(.k(.subheadline).weight(.medium))
                     .foregroundStyle(Palette.ink2)
+                } else {
+                    Button {
+                        withAnimation(.snappy) { searching = true }
+                        searchFocused = true
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Palette.ink)
+                            .frame(width: 42, height: 42)
+                            .background(Palette.raised, in: Circle())
+                            .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(PressScale())
+                    .accessibilityLabel("Buscar chats")
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.leading, 6)
+            .frame(minHeight: 44)
 
             if searching {
                 HStack(spacing: 8) {
@@ -174,31 +188,7 @@ struct SideMenu: View {
     // MARK: - Shortcuts, projects and folders
 
     private var shortcuts: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Button {
-                go { store.newChat() }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 16, weight: .medium))
-                    Text("Nuevo chat")
-                        .font(.k(.body).weight(.medium))
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 14)
-                .frame(height: 46)
-                .background(Palette.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressScale())
-            .padding(.bottom, 6)
-
-            MenuRow(title: "Buscar chats", icon: "magnifyingglass") {
-                withAnimation(.snappy) { searching = true }
-                searchFocused = true
-            }
+        VStack(alignment: .leading, spacing: 2) {
             MenuRow(title: "Kuolki Dev", icon: "chevron.left.forwardslash.chevron.right") {
                 go { store.showDev = true }
             }
@@ -208,6 +198,7 @@ struct SideMenu: View {
                 }
             }
         }
+        .padding(.top, 2)
     }
 
     @ViewBuilder
@@ -316,12 +307,19 @@ struct SideMenu: View {
         return Button {
             go { store.route = .chat(chat.id) }
         } label: {
-            HStack(spacing: 8) {
-                if let projectID = chat.projectID, let project = store.project(projectID) {
-                    Circle()
-                        .fill(Color(hex: project.colorHex))
-                        .frame(width: 7, height: 7)
+            HStack(spacing: 12) {
+                ZStack(alignment: .bottomTrailing) {
+                    Image(systemName: "bubble.left")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Palette.ink3)
+                    if let projectID = chat.projectID, let project = store.project(projectID) {
+                        Circle()
+                            .fill(Color(hex: project.colorHex))
+                            .frame(width: 7, height: 7)
+                            .offset(x: 2, y: 1)
+                    }
                 }
+                .frame(width: 22)
                 Text(chat.title)
                     .font(.k(.body))
                     .foregroundStyle(Palette.ink)
@@ -366,38 +364,11 @@ struct SideMenu: View {
         }
     }
 
-    // MARK: - Footer: usage and account
+    // MARK: - Footer: your account and a new chat, like Claude
 
     private var footer: some View {
         let name = store.prefs.name.isEmpty ? (auth.session?.name ?? "Tú") : store.prefs.name
-        let percent = store.sessionPercent
-        return VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Uso · sesión actual")
-                        .font(.k(.footnote).weight(.medium))
-                        .foregroundStyle(Palette.ink2)
-                    Spacer(minLength: 8)
-                    Text(percent > 0 && percent < 1 ? "<1% usado" : "\(Int(percent))% usado")
-                        .font(.k(.footnote))
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.ink3)
-                }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Palette.sunk)
-                        Capsule()
-                            .fill(percent >= 90 ? Palette.red : percent >= 70 ? Palette.yellow : Palette.green)
-                            .frame(width: max(4, geo.size.width * percent / 100))
-                    }
-                }
-                .frame(height: 5)
-                Text("Se recarga \(Fmt.relative(store.usage.sessionResetAt ?? Date()))")
-                    .font(.k(.caption))
-                    .foregroundStyle(Palette.ink3)
-            }
-            .accessibilityElement(children: .combine)
-
+        return HStack(spacing: 10) {
             Button {
                 if compact {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { store.openSettings() }
@@ -406,37 +377,56 @@ struct SideMenu: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Avatar(name: name, size: 36)
+                    Avatar(name: name, size: 38)
                     VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(name)
-                                .font(.k(.subheadline).weight(.semibold))
-                                .foregroundStyle(Palette.ink)
-                                .lineLimit(1)
-                            if auth.session?.isAdmin == true {
-                                RoleBadge()
-                            }
-                        }
-                        Text("Plan \(store.prefs.plan.name.lowercased()) · Ajustes")
+                        Text(name)
+                            .font(.k(.subheadline).weight(.semibold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                        Text("Plan \(store.planLabel.lowercased())")
                             .font(.k(.caption))
                             .foregroundStyle(Palette.ink3)
                             .lineLimit(1)
                     }
-                    Spacer(minLength: 4)
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Palette.ink2)
+                    Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressScale())
             .accessibilityLabel("Ajustes y cuenta de \(name)")
+
+            Button {
+                go { store.newChat() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .bold))
+                    Text("Nuevo chat")
+                        .font(.k(.subheadline).weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .frame(height: 46)
+                .background(Palette.accent, in: Capsule())
+                .shadow(color: Palette.accent.opacity(0.3), radius: 10, y: 4)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale())
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Palette.line.opacity(0.7)).frame(height: 0.5).padding(.horizontal, 16)
+        .padding(.leading, 16)
+        .padding(.trailing, 14)
+        .padding(.top, 22)
+        .padding(.bottom, compact ? 4 : 12)
+        .background {
+            LinearGradient(stops: [
+                .init(color: Palette.side.opacity(0), location: 0),
+                .init(color: Palette.side, location: 0.32),
+                .init(color: Palette.side, location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
         }
     }
 
@@ -462,32 +452,11 @@ struct SideMenu: View {
         }
     }
 
-    /// Chats outside projects, folders and pins, grouped by date.
-    private var recentGroups: [ChatGroup] {
-        let chats = store.visibleChats.filter { !$0.pinned && $0.folderID == nil && $0.projectID == nil }
-        let calendar = Calendar.current
-        let weekAgo = Date().addingTimeInterval(-7 * 86400)
-        var today: [Chat] = []
-        var yesterday: [Chat] = []
-        var week: [Chat] = []
-        var older: [Chat] = []
-        for chat in chats {
-            if calendar.isDateInToday(chat.updated) {
-                today.append(chat)
-            } else if calendar.isDateInYesterday(chat.updated) {
-                yesterday.append(chat)
-            } else if chat.updated > weekAgo {
-                week.append(chat)
-            } else {
-                older.append(chat)
-            }
-        }
-        return [
-            ChatGroup(title: "Hoy", chats: today),
-            ChatGroup(title: "Ayer", chats: yesterday),
-            ChatGroup(title: "Últimos 7 días", chats: week),
-            ChatGroup(title: "Anteriores", chats: older)
-        ].filter { !$0.chats.isEmpty }
+    /// Chats outside folders and pins, newest first (chats in a project show its color dot).
+    private var recentChats: [Chat] {
+        store.visibleChats
+            .filter { !$0.pinned && $0.folderID == nil }
+            .sorted { $0.updated > $1.updated }
     }
 
     // MARK: - Rename and delete
@@ -581,14 +550,14 @@ private struct MenuRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: icon)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Palette.ink2)
-                    .frame(width: 18)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(muted ? Palette.ink3 : Palette.ink)
+                    .frame(width: 22)
                 Text(title)
-                    .font(.k(.body))
-                    .foregroundStyle(muted ? Palette.ink3 : Palette.ink2)
+                    .font(.k(.body).weight(.medium))
+                    .foregroundStyle(muted ? Palette.ink3 : Palette.ink)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -604,9 +573,9 @@ private extension View {
     func rowShape(selected: Bool) -> some View {
         self
             .padding(.horizontal, 12)
-            .frame(minHeight: 40)
+            .frame(minHeight: 44)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? Palette.sel : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(selected ? Palette.sel : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(Rectangle())
     }
 }

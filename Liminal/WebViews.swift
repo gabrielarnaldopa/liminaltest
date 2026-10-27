@@ -20,10 +20,11 @@ struct ToolStepsView: View {
                     if step.isBusy {
                         TypingDots(size: 4.5)
                     } else {
-                        Image(systemName: step.isSearch ? "magnifyingglass" : "globe")
+                        Image(systemName: step.symbol)
                             .foregroundStyle(Palette.ink3)
+                            .frame(width: 18)
                     }
-                    if !step.isSearch, step.status != "denied", let url = URL(string: step.url) {
+                    if step.name == "abrir_pagina", step.status != "denied", let url = URL(string: step.url) {
                         Button {
                             onOpen(url)
                         } label: {
@@ -53,10 +54,23 @@ struct AskCardView: View {
                 .font(.k(.subheadline).weight(.semibold))
                 .foregroundStyle(Palette.ink)
             ForEach(ask.items) { item in
-                Label(item.isSearch ? "«\(item.query)»" : item.url, systemImage: item.isSearch ? "magnifyingglass" : "globe")
+                if item.isWrite {
+                    Label(item.line ?? item.name, systemImage: item.symbol)
+                        .font(.k(.footnote))
+                        .foregroundStyle(Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Label(item.isSearch ? "«\(item.query)»" : item.url, systemImage: item.isSearch ? "magnifyingglass" : "globe")
+                        .font(.k(.caption))
+                        .foregroundStyle(Palette.ink3)
+                        .lineLimit(2)
+                }
+            }
+            if !ask.writes.isEmpty {
+                Text("Nada se envía ni se borra: los correos quedan como borrador y puedes quitar el evento cuando quieras.")
                     .font(.k(.caption))
                     .foregroundStyle(Palette.ink3)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             FlowLayout(spacing: 8) {
                 answerButton("Permitir", primary: true) { onAnswer(true, false) }
@@ -64,10 +78,12 @@ struct AskCardView: View {
                 answerButton("No", primary: false) { onAnswer(false, false) }
             }
             .padding(.top, 4)
-            Button("Navegar siempre sin preguntar", action: onAuto)
-                .font(.k(.caption).weight(.medium))
-                .foregroundStyle(Palette.ink2)
-                .buttonStyle(.borderless)
+            if ask.writes.isEmpty {
+                Button("Navegar siempre sin preguntar", action: onAuto)
+                    .font(.k(.caption).weight(.medium))
+                    .foregroundStyle(Palette.ink2)
+                    .buttonStyle(.borderless)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -560,111 +576,97 @@ struct NavigationSettings: View {
     var body: some View {
         @Bindable var store = store
         let mode = store.prefs.browse ?? .ask
-        Form {
-            Section {
-                Picker("Antes de entrar a un sitio", selection: Binding(get: { mode }, set: { store.prefs.browse = $0 })) {
-                    ForEach(BrowseMode.allCases) { option in
-                        Text(option.name).tag(option)
-                    }
-                }
-                .pickerStyle(.segmented)
+        let hosts = store.prefs.allowedHosts ?? []
+        SettingsPage(title: "Navegación") {
+            SettingsGroup(header: "Antes de entrar a un sitio", footer: mode.detail) {
+                PillSegments(options: BrowseMode.allCases, name: \.name,
+                             selection: Binding(get: { mode }, set: { store.prefs.browse = $0 }), label: "Antes de entrar a un sitio")
                 if mode == .ask {
-                    Toggle("Buscar sin preguntar", isOn: Binding(get: { store.prefs.allowSearch ?? false },
-                                                                set: { store.prefs.allowSearch = $0 }))
+                    SheetDivider(inset: 18)
+                    ToggleRow(icon: "magnifyingglass", title: "Buscar sin preguntar",
+                              isOn: Binding(get: { store.prefs.allowSearch ?? false }, set: { store.prefs.allowSearch = $0 }))
                 }
-            } footer: {
-                Text(mode.detail)
             }
 
             if let server = store.server, !server.search {
-                Section {
-                    NoticeView(level: .warn, text: "La búsqueda no está activada en tu servidor. Agrega la clave gratis de Tavily (LEEME del servidor). Abrir enlaces funciona igual.")
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
+                NoticeView(level: .warn, text: "La búsqueda no está activada en tu servidor. Agrega la clave gratis de Tavily (LEEME del servidor). Abrir enlaces funciona igual.")
+                    .padding(.top, 16)
             }
 
-            Section {
-                let hosts = store.prefs.allowedHosts ?? []
+            SettingsGroup(header: "Sitios que puede abrir sin preguntar") {
                 if hosts.isEmpty {
-                    Text("Ninguno todavía. Toca «Permitir siempre» cuando Lithium pida entrar a un sitio.")
-                        .foregroundStyle(Palette.ink3)
-                } else {
-                    ForEach(hosts, id: \.self) { host in
-                        Text(host)
-                    }
-                    .onDelete { offsets in
-                        var list = hosts
-                        list.remove(atOffsets: offsets)
-                        store.prefs.allowedHosts = list
-                    }
+                    NoteRow(text: "Ninguno todavía. Toca «Permitir siempre» cuando \(Brand.modelName) pida entrar a un sitio.")
                 }
-            } header: {
-                Text("Sitios que puede abrir sin preguntar")
+                ForEach(Array(hosts.enumerated()), id: \.element) { index, host in
+                    if index > 0 { SheetDivider() }
+                    HStack(spacing: 10) {
+                        RowLabel(icon: "globe", title: host)
+                        Spacer(minLength: 8)
+                        Button {
+                            withAnimation { store.prefs.allowedHosts = hosts.filter { $0 != host } }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Palette.ink3)
+                                .frame(width: 36, height: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Quitar \(host)")
+                    }
+                    .padding(.leading, 18)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 6)
+                }
             }
 
-            Section {
-                Button {
+            SettingsGroup(footer: "Los enlaces de las respuestas se abren dentro de Kuolki, en modo lectura o como la página original.") {
+                ActionRow(icon: "safari", title: "Abrir el navegador", chevron: true) {
                     store.browser = BrowserTarget(url: nil)
-                } label: {
-                    Label("Abrir el navegador", systemImage: "safari")
                 }
-            } footer: {
-                Text("Los enlaces de las respuestas se abren dentro de Kuolki.")
             }
         }
-        .liminalList()
-        .navigationTitle("Navegación")
         .task { await store.refreshServer() }
     }
 }
 
 /// The phones and computers where the account is open, with sign out for each.
-struct DevicesSection: View {
+struct DevicesGroup: View {
     @Environment(AppStore.self) private var store
     @State private var target: DeviceInfo? = nil
     @State private var confirmOthers = false
 
     var body: some View {
-        Section {
+        SettingsGroup(header: "Dispositivos conectados") {
             if !store.serverReady {
-                Text("Conecta el servidor de Lithium para ver en qué teléfonos y computadoras está abierta tu cuenta.")
-                    .foregroundStyle(Palette.ink3)
+                NoteRow(icon: "iphone", text: "Conecta el servidor de \(Brand.modelName) para ver en qué teléfonos y computadoras está abierta tu cuenta.")
             } else if store.server?.background != true {
-                Text("Tu servidor todavía no tiene la pieza para esto. Publícalo desde GitHub (paso «Activar todo lo nuevo» del LEEME del servidor) y aparecerán aquí.")
-                    .foregroundStyle(Palette.ink3)
+                NoteRow(icon: "iphone", text: "Tu servidor todavía no tiene la pieza para esto. Publícalo desde GitHub (paso «Activar todo lo nuevo» del LEEME del servidor) y aparecerán aquí.")
             } else if let devices = store.devices {
-                ForEach(devices) { device in
-                    HStack(spacing: 12) {
-                        Image(systemName: device.isPhone ? "iphone" : "laptopcomputer")
-                            .foregroundStyle(Palette.ink2)
-                            .frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(device.current ? "\(device.name) · este dispositivo" : device.name)
-                                .foregroundStyle(Palette.ink)
-                            Text(subtitle(device))
-                                .font(.k(.caption))
-                                .foregroundStyle(Palette.ink3)
-                        }
+                ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
+                    if index > 0 { SheetDivider() }
+                    HStack(spacing: 10) {
+                        RowLabel(icon: device.isPhone ? "iphone" : "laptopcomputer",
+                                 title: device.current ? "\(device.name) · este dispositivo" : device.name, detail: subtitle(device))
                         Spacer(minLength: 8)
                         if !device.current {
-                            Button("Cerrar sesión") { target = device }
-                                .buttonStyle(.borderless)
-                                .font(.k(.footnote).weight(.semibold))
+                            RowButton(title: "Cerrar sesión") { target = device }
                         }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
                 }
                 if devices.count > 1 {
-                    Button("Cerrar sesión en todos los demás", role: .destructive) { confirmOthers = true }
+                    SheetDivider()
+                    ActionRow(icon: "rectangle.portrait.and.arrow.right", title: "Cerrar sesión en todos los demás", destructive: true) { confirmOthers = true }
                 }
             } else {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     ProgressView()
-                    Text("Cargando…").foregroundStyle(Palette.ink3)
+                    Text("Cargando…").font(.k(.body)).foregroundStyle(Palette.ink3)
                 }
+                .padding(18)
             }
-        } header: {
-            Text("Dispositivos conectados")
         }
         .task {
             await store.refreshServer()

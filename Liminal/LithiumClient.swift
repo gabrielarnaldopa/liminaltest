@@ -44,6 +44,20 @@ struct LithiumClient: Sendable {
         var images: [Image]? = nil
         var research: Bool? = nil
         var proyecto: Project? = nil
+        /// The person's connected apps: this device's connector key and which services to use.
+        struct Conn: Encodable, Equatable, Sendable { var key: String; var on: [String] }
+        /// The person's own MCP servers.
+        struct MCP: Encodable, Equatable, Sendable { var name: String; var url: String; var token: String? = nil }
+        var conn: Conn? = nil
+        var mcp: [MCP]? = nil
+        /// Lithium may save and forget facts about the person (with memory on, outside temporary chats).
+        var memoryOn: Bool? = nil
+        /// Lithium may create an image inside the answer.
+        var canImage: Bool? = nil
+        /// The summary of the older part of a long chat.
+        var summary: String? = nil
+        /// Create events and drafts without asking each time.
+        var allowWrites: Bool? = nil
     }
 
     enum Event: Equatable, Sendable {
@@ -59,7 +73,26 @@ struct LithiumClient: Sendable {
         case vision([String])
         /// Tokens the answer used, for the usage meters.
         case usage(TokenUsage)
+        /// Lithium saved or forgot a fact about the person.
+        case memory(ServerMemory)
+        /// The older part of a long chat became a summary.
+        case compact(ServerCompact)
+        /// An image Lithium created inside the answer.
+        case image(ServerImage)
+        /// Connections the app thought were there but are gone (to reconnect in Ajustes).
+        case connectorsMissing([String])
         case done
+    }
+
+    /// Answers of /connect/*.
+    struct ConnectReply: Decodable, Sendable {
+        struct Account: Decodable, Sendable { var account: String?; var at: Double? }
+        var url: String?
+        var ok: Bool?
+        var available: [String: Bool]?
+        var connected: [String: Account]?
+        var message: String?
+        var error: String?
     }
 
     /// A message to show the person, already in Spanish.
@@ -127,6 +160,71 @@ struct LithiumClient: Sendable {
         request.timeoutInterval = 15
         guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
         return Self.serverInfo(from: data)
+    }
+
+    /// Creates an image on the server. Returns the JPEG and what it cost (USD), for the usage meters.
+    func image(prompt: String, size: String = "cuadrada") async throws -> (data: Data, cost: Double) {
+        struct Reply: Decodable { var ok: Bool?; var image: String?; var cost: Double?; var message: String? }
+        var request = URLRequest(url: base.appendingPathComponent("image"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "X-Liminal-Key")
+        request.httpBody = try? JSONEncoder().encode(["prompt": prompt, "size": size])
+        let (body, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw Self.failure(status: status, body: body) }
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: body), let picture = reply.image,
+              let comma = picture.firstIndex(of: ","),
+              let data = Data(base64Encoded: String(picture[picture.index(after: comma)...])) else {
+            throw Failure(message: "No se pudo crear la imagen. Inténtalo otra vez.", status: status)
+        }
+        return (data, reply.cost ?? CreationKind.imageCost)
+    }
+
+    /// Connectors: status, start (returns Google's or Notion's page) and disconnect.
+    func connect(_ action: String, body: [String: String]) async throws -> ConnectReply {
+        var request = URLRequest(url: base.appendingPathComponent("connect/\(action)"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "X-Liminal-Key")
+        request.httpBody = try? JSONEncoder().encode(body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let reply = (try? JSONDecoder().decode(ConnectReply.self, from: data)) ?? ConnectReply()
+        guard status == 200 else {
+            throw Failure(message: reply.message ?? (status == 404 ? "Tu servidor todavía no tiene activados los conectores." : "El servidor respondió con un error (\(status))."), status: status)
+        }
+        return reply
+    }
+
+    /// Tries one of the person's MCP servers and lists its tools.
+    func testMCP(name: String, url: String, token: String?) async throws -> [String] {
+        struct Reply: Decodable { struct Tool: Decodable { var name: String }; var ok: Bool?; var tools: [Tool]?; var message: String? }
+        var request = URLRequest(url: base.appendingPathComponent("mcp/test"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "X-Liminal-Key")
+        request.httpBody = try? JSONEncoder().encode(["name": name, "url": url, "token": token ?? ""])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let reply = try? JSONDecoder().decode(Reply.self, from: data)
+        guard status == 200, reply?.ok == true else {
+            throw Failure(message: reply?.message ?? "No se pudo conectar (\(status)).", status: status)
+        }
+        return (reply?.tools ?? []).map(\.name)
+    }
+
+    /// An image Lithium created during an answer (kept a few days on the server).
+    func media(_ path: String) async throws -> Data {
+        var request = getRequest(path.hasPrefix("/") ? String(path.dropFirst()) : path)
+        request.timeoutInterval = 60
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200, !data.isEmpty else { throw Failure(message: "No se pudo traer la imagen.", status: status) }
+        return data
     }
 
     /// Stops an answer on the server, so it stops using tokens.
@@ -211,10 +309,12 @@ struct LithiumClient: Sendable {
         let status: String?
         let title: String?
         let text: String?
+        let label: String?
+        let write: Bool?
 
         var step: ToolStep {
             ToolStep(id: id ?? UUID().uuidString, name: name ?? "", query: query ?? "", url: url ?? "",
-                     host: host ?? "", status: status ?? "", title: title ?? "")
+                     host: host ?? "", status: status ?? "", title: title ?? "", line: label, write: write)
         }
         var link: SourceLink? {
             guard let url, !url.isEmpty else { return nil }
@@ -231,6 +331,36 @@ struct LithiumClient: Sendable {
         let message: String?
     }
 
+    private struct WireMemory: Decodable {
+        let action: String?
+        let text: String?
+        var value: ServerMemory? {
+            guard let text, !text.isEmpty else { return nil }
+            return ServerMemory(add: action != "remove", text: text)
+        }
+    }
+
+    private struct WireCompact: Decodable {
+        let summary: String?
+        let dropped: Int?
+    }
+
+    private struct WireImage: Decodable {
+        let id: String?
+        let url: String?
+        let data: String?
+        let prompt: String?
+        let width: Int?
+        let height: Int?
+        let cost: Double?
+        var value: ServerImage? {
+            guard (id ?? "").isEmpty == false || data != nil else { return nil }
+            let key = id ?? String(UInt32(truncatingIfNeeded: (data ?? "").suffix(200).hashValue), radix: 16)
+            return ServerImage(id: key, path: url ?? "/media/\(key)", data: data, prompt: prompt ?? "", width: width ?? 1024,
+                               height: height ?? 1024, cost: cost ?? CreationKind.imageCost)
+        }
+    }
+
     private struct Wire: Decodable {
         let t: String
         let d: String?
@@ -243,6 +373,21 @@ struct LithiumClient: Sendable {
         let host: String?
         let status: String?
         let title: String?
+        let label: String?
+        let write: Bool?
+        // memory, summary, images and connectors
+        let action: String?
+        let summary: String?
+        let dropped: Int?
+        let missing: [String]?
+        let data: String?
+        let prompt: String?
+        let width: Int?
+        let height: Int?
+        let cost: Double?
+        let memory: [WireMemory]?
+        let compact: WireCompact?
+        let images: [WireImage]?
         // sources and permission requests
         let items: [WireItem]?
         let state: String?
@@ -290,7 +435,19 @@ struct LithiumClient: Sendable {
         case "vision": return .vision((wire.items ?? []).map { $0.text ?? "" })
         case "tool":
             return .tool(ToolStep(id: wire.id ?? UUID().uuidString, name: wire.name ?? "", query: wire.query ?? "",
-                                  url: wire.url ?? "", host: wire.host ?? "", status: wire.status ?? "start", title: wire.title ?? ""))
+                                  url: wire.url ?? "", host: wire.host ?? "", status: wire.status ?? "start", title: wire.title ?? "",
+                                  line: wire.label, write: wire.write))
+        case "memory":
+            guard let memory = WireMemory(action: wire.action, text: wire.text).value else { return nil }
+            return .memory(memory)
+        case "compact":
+            guard let summary = wire.summary, !summary.isEmpty else { return nil }
+            return .compact(ServerCompact(summary: summary, dropped: wire.dropped ?? 0))
+        case "image":
+            guard let image = WireImage(id: wire.id, url: wire.url, data: wire.data, prompt: wire.prompt, width: wire.width,
+                                        height: wire.height, cost: wire.cost).value else { return nil }
+            return .image(image)
+        case "connectors": return .connectorsMissing(wire.missing ?? [])
         case "sources": return .sources((wire.items ?? []).compactMap(\.link))
         case "ask": return .ask(AskRequest(items: (wire.items ?? []).map(\.step), state: wire.state ?? ""))
         case "notice": return .notice(wire.message ?? "La respuesta se cortó.")
@@ -301,7 +458,10 @@ struct LithiumClient: Sendable {
             }
             return .snapshot(JobSnapshot(status: wire.status ?? "running", text: wire.text ?? "", think: wire.think ?? "",
                                          tools: (wire.tools ?? []).map(\.step), sources: (wire.sources ?? []).compactMap(\.link),
-                                         ask: ask, notice: wire.notice?.message, error: wire.error))
+                                         ask: ask, notice: wire.notice?.message, error: wire.error,
+                                         memory: (wire.memory ?? []).compactMap(\.value),
+                                         compact: wire.compact.flatMap { c in c.summary.map { ServerCompact(summary: $0, dropped: c.dropped ?? 0) } },
+                                         images: (wire.images ?? []).compactMap(\.value)))
         case "error": throw Failure(message: wire.message ?? "El servidor tuvo un problema.")
         default: return nil
         }
@@ -319,7 +479,9 @@ struct LithiumClient: Sendable {
     static func serverInfo(from data: Data) -> ServerInfo? {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], object["ok"] as? Bool == true else { return nil }
         return ServerInfo(ready: object["ready"] as? Bool ?? false, search: object["search"] as? Bool ?? false,
-                          background: object["background"] as? Bool ?? false, country: object["country"] as? String)
+                          background: object["background"] as? Bool ?? false, country: object["country"] as? String,
+                          images: object["images"] as? Bool ?? false, connectors: object["connectors"] as? [String: Bool],
+                          mcp: object["mcp"] as? Bool ?? false)
     }
 
     static func failure(status: Int, body: Data) -> Failure {

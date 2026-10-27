@@ -13,8 +13,9 @@ struct HomeView: View {
         GeometryReader { screen in
         ScrollView {
             VStack(spacing: 0) {
-                Spacer(minLength: 12)
+                Spacer(minLength: 16)
                 AssemblingLogo(size: 54)
+                    .background { Aura().frame(width: 420, height: 380).offset(y: 30) }
                 Text("\(store.greeting), \(firstName)")
                     .font(.k(.title).weight(.semibold))
                     .foregroundStyle(Palette.ink)
@@ -61,9 +62,7 @@ struct HomeView: View {
                     .font(.k(.caption2))
                     .foregroundStyle(Palette.ink3)
                     .padding(.top, 18)
-                // A little more room below than above, so the whole block sits in the middle of the screen.
-                Spacer(minLength: 20)
-                Spacer(minLength: 0)
+                Spacer(minLength: 16)
             }
             .animation(.easeInOut(duration: 0.2), value: store.mode)
             .frame(maxWidth: 640)
@@ -72,14 +71,9 @@ struct HomeView: View {
             .frame(minHeight: screen.size.height)
         }
         .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.basedOnSize)
         }
-        .background(alignment: .top) {
-            ZStack(alignment: .top) {
-                Palette.bg
-                Aura().frame(height: 420).offset(y: 30)
-            }
-            .ignoresSafeArea()
-        }
+        .background(Palette.bg.ignoresSafeArea())
         .topBar {
             ModelMenu()
         } trailing: {
@@ -110,6 +104,7 @@ struct ChatView: View {
     let chatID: UUID
 
     @State private var atBottom = true
+    @State private var viewport: CGFloat = 800
     @State private var showRename = false
     @State private var newTitle = ""
     @State private var confirmDelete = false
@@ -122,25 +117,45 @@ struct ChatView: View {
         let messages = chat?.messages ?? []
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
+                // A plain stack, not a lazy one: answers grow while they arrive (and tables, code and
+                // images change size), and a lazy stack could draw one message over another.
+                VStack(alignment: .leading, spacing: 20) {
                     if chat?.isTemporary == true {
                         NoticeView(level: .warn, text: "Chat temporal: no se guarda en tu historial y desaparece al salir.")
                     }
                     ForEach(messages) { message in
+                        if let memo = chat?.memo, memo.from == message.id, message.id != messages.first?.id {
+                            MemoLine()
+                        }
                         MessageRow(chatID: chatID, message: message, isLast: message.id == messages.last?.id)
                     }
                     LimitNotice()
                     Color.clear
                         .frame(height: 1)
                         .id(bottomID)
-                        .onAppear { atBottom = true }
-                        .onDisappear { atBottom = false }
+                        .background {
+                            GeometryReader { geo in
+                                Color.clear.preference(key: ThreadBottomKey.self, value: geo.frame(in: .named("thread")).minY)
+                            }
+                        }
                 }
                 .frame(maxWidth: 720)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
+            }
+            .coordinateSpace(name: "thread")
+            .background {
+                GeometryReader { geo in
+                    Color.clear.preference(key: ThreadHeightKey.self, value: geo.size.height)
+                }
+            }
+            .onPreferenceChange(ThreadHeightKey.self) { height in viewport = height }
+            .onPreferenceChange(ThreadBottomKey.self) { bottom in
+                // Following the answer only while you are at the end; reading above, it stays put.
+                let near = bottom <= viewport + 90
+                if near != atBottom { atBottom = near }
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
@@ -270,14 +285,18 @@ struct MessageRow: View {
                 Text(message.text)
                     .foregroundStyle(Palette.ink)
                 if !message.stopped {
-                    GeneratedMediaView(kind: kind, seed: message.seed ?? 1, prompt: message.prompt ?? "")
+                    GeneratedMediaView(file: message.imageFile, seed: message.seed ?? 1, prompt: message.prompt ?? "")
                     HStack(spacing: 18) {
                         Button {
-                            store.show("Demostración: en la versión real se descarga el archivo.")
+                            if let name = message.imageFile, FileManager.default.fileExists(atPath: ImageFiles.url(name).path) {
+                                shared = SharedFile(url: ImageFiles.url(name))
+                            } else {
+                                store.show("Esta es una vista previa de demostración: conecta el motor de imágenes en el servidor.")
+                            }
                         } label: {
-                            Image(systemName: "arrow.down.to.line")
+                            Image(systemName: "square.and.arrow.down")
                         }
-                        .accessibilityLabel("Descargar")
+                        .accessibilityLabel("Guardar o compartir la imagen")
                         Button {
                             UIPasteboard.general.string = message.prompt ?? ""
                             store.show("Descripción copiada")
@@ -294,7 +313,7 @@ struct MessageRow: View {
                             .accessibilityLabel("Crear otra versión")
                         }
                         Spacer(minLength: 8)
-                        Text("\(Brand.modelName) · \(kind.name) · \(kind.creditsText)")
+                        Text("\(Brand.modelName) · \(kind.name)")
                             .font(.k(.caption2))
                             .lineLimit(1)
                     }
@@ -478,6 +497,9 @@ struct MessageRow: View {
                 .accessibilityElement(children: .combine)
             } else {
                 MarkdownView(text: message.text, streaming: message.isStreaming)
+                if let images = message.images, !images.isEmpty {
+                    ChatImagesView(images: images) { url in shared = SharedFile(url: url) }
+                }
                 if let ask = message.ask, !message.isStreaming {
                     AskCardView(ask: ask) { approved, always in
                         store.answerAsk(chatID: chatID, messageID: message.id, approved: approved, always: always)
@@ -523,6 +545,14 @@ struct MessageRow: View {
                     .foregroundStyle(Palette.ink2)
                     .padding(10)
                     .background(Palette.sunk, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                if !message.isStreaming, let forgot = message.forgotMemory {
+                    ChipLine(symbol: "brain", tint: Palette.ink3, text: "Olvidó: «\(forgot)»")
+                }
+                if !message.isStreaming, let lost = message.lostConnectors, !lost.isEmpty {
+                    ChipLine(symbol: "puzzlepiece.extension", tint: Palette.yellow,
+                             text: "Se perdió la conexión con \(lost.compactMap { ConnectorKind.from(serverID: $0)?.name }.joined(separator: " y ")).",
+                             button: "Volver a conectar") { store.showConnectors = true }
                 }
                 if !message.isStreaming && !message.stopped, let found = documentHere {
                     DocumentCard(document: found.1, pdfFirst: DocExport.prefersPDF(request)) { word in
@@ -749,6 +779,24 @@ struct ComposerView: View {
     @State private var showAdd = false
     @State private var pending: AddSheet.AddAction? = nil
 
+    /// Does what a widget asked for (write, or take a photo) once this composer is on screen.
+    private func takeWidgetRequests() {
+        if store.wantsFocus {
+            store.wantsFocus = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                focused = true
+            }
+        }
+        if store.wantsCamera {
+            store.wantsCamera = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                showCamera = true
+            }
+        }
+    }
+
     var body: some View {
         card
             .frame(maxWidth: 720)
@@ -781,6 +829,9 @@ struct ComposerView: View {
         .onChange(of: photoItems) { _, items in
             loadPhotos(items)
         }
+        .onAppear { takeWidgetRequests() }
+        .onChange(of: store.wantsFocus) { takeWidgetRequests() }
+        .onChange(of: store.wantsCamera) { takeWidgetRequests() }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in
                 store.addAttachment(FileReader.photoAttachment(image, name: "foto-\(Int(Date().timeIntervalSince1970)).jpg"))
@@ -858,12 +909,6 @@ struct ComposerView: View {
                         }
                         if let command = store.command {
                             toolChip(command.title, icon: command.icon) { store.command = nil }
-                        }
-                        if store.prefs.tier == .adv && store.prefs.effort == .alto && !store.isStreaming && store.creating == nil {
-                            Text("Cuenta doble")
-                                .font(.k(.caption))
-                                .foregroundStyle(Palette.yellowText)
-                                .padding(.horizontal, 4)
                         }
                     }
                 }
@@ -1118,55 +1163,63 @@ struct EditorView: View {
     }
 }
 
-// MARK: - Created image or video (demo preview)
+/// Where the end of the chat is, and how tall the visible part is, to know if you are reading at the end.
+private struct ThreadBottomKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
 
-/// Stand-in for a created image or video until the real engines are connected.
+private struct ThreadHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 800
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+// MARK: - Created image
+
+/// A created image, read from its file. Without one (demonstration, or a chat from an older version)
+/// a drawing made from the description stands in.
 struct GeneratedMediaView: View {
-    let kind: CreationKind
+    let file: String?
     let seed: UInt32
     let prompt: String
 
-    @State private var moving = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var picture: UIImage?
+    @State private var loaded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topTrailing) {
-                art
-                    .aspectRatio(kind == .video ? 16.0 / 9.0 : 1, contentMode: .fit)
-                    .clipped()
-                    .overlay {
-                        if kind == .video {
-                            Image(systemName: "play.fill")
-                                .font(.k(.title2))
-                                .foregroundStyle(.white)
-                                .frame(width: 52, height: 52)
-                                .background(Color.black.opacity(0.45), in: Circle())
-                        }
-                    }
-                Text(kind == .video ? "0:05 · 720p" : "1024 × 1024")
-                    .font(.k(.caption2))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.black.opacity(0.45), in: Capsule())
-                    .padding(10)
+            Group {
+                if let picture {
+                    Image(uiImage: picture)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                } else {
+                    art
+                        .aspectRatio(1, contentMode: .fit)
+                        .clipped()
+                }
             }
-            Text("Vista previa de demostración")
-                .font(.k(.caption))
-                .foregroundStyle(Palette.ink3)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+            if picture == nil && loaded {
+                Text("Vista previa de demostración")
+                    .font(.k(.caption))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            }
         }
         .background(Palette.sunk)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Palette.line, lineWidth: 1))
         .frame(maxWidth: 420, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(kind == .video ? "Video creado a partir de: \(prompt)" : "Imagen creada a partir de: \(prompt)")
-        .onAppear {
-            guard kind == .video, !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 6).repeatForever(autoreverses: true)) { moving = true }
+        .accessibilityLabel("Imagen creada a partir de: \(prompt)")
+        .accessibilityAddTraits(.isImage)
+        .task(id: file) {
+            // Read the file away from the main thread so scrolling stays smooth.
+            let name = file
+            let image = await Task.detached(priority: .userInitiated) { ImageFiles.image(name) }.value
+            picture = image
+            loaded = true
         }
     }
 
@@ -1190,7 +1243,6 @@ struct GeneratedMediaView: View {
                 WaveShape()
                     .fill(Color(hue: hue2, saturation: 0.5, brightness: 0.22).opacity(0.55))
             }
-            .scaleEffect(moving ? 1.12 : 1)
         }
     }
 }
@@ -1454,26 +1506,37 @@ struct MarkdownTable: View {
     let rows: [[String]]
 
     var body: some View {
-        let columns = rows.map(\.count).max() ?? 0
+        let widths = Self.columnWidths(rows)
+        let total = widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * 14
         ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    GridRow(alignment: .top) {
-                        ForEach(0..<columns, id: \.self) { column in
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(0..<widths.count, id: \.self) { column in
                             Text(MarkdownView.inline(column < row.count ? row[column] : ""))
-                                .font(index == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                                .font(index == 0 ? .k(.subheadline).weight(.semibold) : .k(.subheadline))
                                 .foregroundStyle(index == 0 ? Palette.ink2 : Palette.ink)
-                                .frame(minWidth: 80, maxWidth: 220, alignment: .leading)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .padding(.vertical, 8)
+                                .frame(width: widths[column], alignment: .leading)
                         }
                     }
+                    .padding(.vertical, 9)
                     Rectangle()
-                        .fill(Palette.line)
-                        .frame(height: 1)
-                        .gridCellUnsizedAxes(.horizontal)
+                        .fill(index == 0 ? Palette.line2 : Palette.line)
+                        .frame(width: total, height: index == 0 ? 1 : 0.5)
                 }
             }
+            .padding(.horizontal, 1)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    /// A width per column from its longest text: short columns stay narrow, long ones wrap at 240 points.
+    static func columnWidths(_ rows: [[String]]) -> [CGFloat] {
+        let columns = rows.map(\.count).max() ?? 0
+        return (0..<columns).map { column in
+            let longest = rows.map { column < $0.count ? $0[column].replacingOccurrences(of: "**", with: "").count : 0 }.max() ?? 0
+            return min(240, max(64, CGFloat(longest) * 7.6 + 8))
         }
     }
 }
@@ -1586,5 +1649,96 @@ struct CodeBlockView: View {
         }
         .background(Palette.codeBg)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+
+// MARK: - What the server's tools leave in an answer
+
+/// «Lo anterior quedó resumido…»: where a long chat starts being read in full.
+struct MemoLine: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(Palette.line).frame(height: 0.5)
+            Label("Lo anterior quedó resumido para seguir con más espacio", systemImage: "brain")
+                .font(.k(.caption))
+                .foregroundStyle(Palette.ink3)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .layoutPriority(1)
+            Rectangle().fill(Palette.line).frame(height: 0.5)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A small line under an answer, with an optional button.
+struct ChipLine: View {
+    let symbol: String
+    var tint: Color = Palette.green
+    let text: String
+    var button: String? = nil
+    var action: () -> Void = {}
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            if let button {
+                Button(button, action: action)
+                    .buttonStyle(.borderless)
+                    .fontWeight(.semibold)
+            }
+        }
+        .font(.k(.footnote))
+        .foregroundStyle(Palette.ink2)
+        .padding(10)
+        .background(Palette.sunk, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// Images Lithium created inside an answer: shown as they arrive, with a button to save or share.
+struct ChatImagesView: View {
+    let images: [ChatImage]
+    let onShare: (URL) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(images) { image in
+                if let file = image.file {
+                    GeneratedMediaView(file: file, seed: 1, prompt: image.prompt)
+                        .overlay(alignment: .topTrailing) {
+                            Button {
+                                onShare(ImageFiles.url(file))
+                            } label: {
+                                Image(systemName: "square.and.arrow.down")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 36, height: 36)
+                                    .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .padding(10)
+                            .accessibilityLabel("Guardar o compartir la imagen")
+                        }
+                } else if image.failed == true {
+                    ChipLine(symbol: "photo", tint: Palette.ink3, text: "No se pudo traer la imagen del servidor.")
+                } else {
+                    HStack(spacing: 8) {
+                        TypingDots()
+                        Text("Trayendo la imagen…")
+                            .font(.k(.subheadline))
+                            .shimmering()
+                    }
+                    .frame(maxWidth: 420, minHeight: 160)
+                    .background(Palette.sunk, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
     }
 }

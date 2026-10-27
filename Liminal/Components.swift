@@ -329,6 +329,7 @@ struct NoticeView: View {
         case .good: return "checkmark.circle.fill"
         case .warn: return "exclamationmark.triangle.fill"
         case .bad: return "xmark.octagon.fill"
+        case .neutral: return "info.circle.fill"
         }
     }
 
@@ -337,6 +338,7 @@ struct NoticeView: View {
         case .good: return Palette.sunk
         case .warn: return Palette.yellowTint
         case .bad: return Palette.redTint
+        case .neutral: return Palette.sunk
         }
     }
 }

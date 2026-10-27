@@ -167,6 +167,50 @@
           "subscriptionGroupID": "21600001",
           "type": "RecurringSubscription",
           "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "60.0",
+          "familyShareable": false,
+          "groupNumber": 8,
+          "internalID": "6740000110",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Plan Estudiantes anual de Kuolki",
+              "displayName": "Estudiantes anual",
+              "locale": "es_MX"
+            }
+          ],
+          "productID": "kuolki.estudiante.anual",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Estudiantes anual",
+          "subscriptionGroupID": "21600001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "6.0",
+          "familyShareable": false,
+          "groupNumber": 9,
+          "internalID": "6740000111",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Plan Estudiantes de Kuolki",
+              "displayName": "Estudiantes",
+              "locale": "es_MX"
+            }
+          ],
+          "productID": "kuolki.estudiante",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Estudiantes",
+          "subscriptionGroupID": "21600001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
         }
       ]
     }

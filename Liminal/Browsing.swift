@@ -12,13 +12,43 @@ struct ToolStep: Codable, Equatable, Identifiable, Sendable {
     /// start, done, error or denied
     var status: String = "start"
     var title: String = ""
+    /// The server's own line for the other tools («Buscó en Google Drive…», «Calculó…»).
+    var line: String? = nil
+    /// A change in the person's apps (an event, a draft): it asks first.
+    var write: Bool? = nil
 
     var isSearch: Bool { name == "buscar_en_internet" }
+    var isBrowsing: Bool { name == "buscar_en_internet" || name == "abrir_pagina" }
+    var isWrite: Bool { write == true }
     var isBusy: Bool { status == "start" }
     var siteHost: String { host.isEmpty ? Browsing.host(of: url) : host }
 
+    /// The symbol shown next to the step.
+    var symbol: String {
+        switch name.split(separator: "_").first.map(String.init) ?? name {
+        case "buscar": return "magnifyingglass"
+        case "abrir": return "globe"
+        case "ver": return "eye"
+        case "drive": return "externaldrive"
+        case "gmail": return "envelope"
+        case "calendario": return "calendar"
+        case "notion": return "book.closed"
+        case "mcp": return "puzzlepiece.extension"
+        case "calcular": return "plus.forwardslash.minus"
+        case "recordar", "olvidar": return "brain"
+        case "crear": return "photo"
+        default: return "wrench.and.screwdriver"
+        }
+    }
+
     /// What the chat shows for this step.
     var label: String {
+        if !isBrowsing && name != "ver_imagen" {
+            let text = (line ?? "").isEmpty ? (isBusy ? "Trabajando…" : "Listo") : (line ?? "")
+            if status == "denied" { return isWrite ? "No lo hizo (sin permiso): \(text.prefix(1).lowercased() + text.dropFirst())" : "Sin permiso para esto" }
+            return text
+        }
+        if name == "ver_imagen" { return isBusy ? "Mirando la foto…" : status == "error" ? "No pude ver la foto" : "Vio la foto" }
         let q = "«\(query.count > 70 ? String(query.prefix(69)) + "…" : query)»"
         if isSearch {
             switch status {
@@ -46,6 +76,8 @@ struct ToolStep: Codable, Equatable, Identifiable, Sendable {
         if !other.host.isEmpty { host = other.host }
         if !other.status.isEmpty { status = other.status }
         if !other.title.isEmpty { title = other.title }
+        if let line = other.line, !line.isEmpty { self.line = line }
+        if other.write == true { write = true }
     }
 }
 
@@ -64,28 +96,55 @@ struct AskRequest: Codable, Equatable, Sendable {
 
     var hosts: [String] {
         var seen: [String] = []
-        for item in items where !item.isSearch && !item.siteHost.isEmpty && !seen.contains(item.siteHost) {
+        for item in items where item.name == "abrir_pagina" && !item.siteHost.isEmpty && !seen.contains(item.siteHost) {
             seen.append(item.siteHost)
         }
         return seen
     }
     var wantsSearch: Bool { items.contains { $0.isSearch } }
+    /// Changes in the person's apps (an event in the calendar, a draft in Gmail).
+    var writes: [ToolStep] { items.filter(\.isWrite) }
 
     var title: String {
-        if hosts.isEmpty { return "\(Brand.modelName) quiere buscar en internet" }
-        return "\(Brand.modelName) quiere entrar a \(hosts.joined(separator: ", "))" + (wantsSearch ? " y buscar en internet" : "")
+        let web = hosts.isEmpty ? (wantsSearch ? "buscar en internet" : "") : "entrar a \(hosts.joined(separator: ", "))" + (wantsSearch ? " y buscar en internet" : "")
+        if !writes.isEmpty {
+            return "\(Brand.modelName) quiere hacer \(writes.count == 1 ? "este cambio" : "estos cambios") en tus apps" + (web.isEmpty ? "" : " y " + web)
+        }
+        return "\(Brand.modelName) quiere \(web)"
     }
 
     var alwaysLabel: String {
+        if !writes.isEmpty { return "Permitir siempre sin preguntar" }
         if hosts.isEmpty { return "Buscar siempre sin preguntar" }
         return hosts.count > 1 ? "Permitir siempre estos sitios" : "Permitir siempre este sitio"
     }
 
     /// Short text for the Dynamic Island and notifications.
     var summary: String {
+        if let write = writes.first { return "Pide permiso: \(write.line ?? "un cambio en tus apps")" }
         if let host = hosts.first { return "Quiere entrar a \(host)" }
         return "Quiere buscar «\(items.first?.query ?? "")»"
     }
+}
+
+/// What a server tool left in the answer: a memory, a summary of the older part of the chat, an image.
+struct ServerMemory: Equatable, Sendable {
+    var add: Bool
+    var text: String
+}
+struct ServerCompact: Equatable, Sendable {
+    var summary: String
+    var dropped: Int
+}
+struct ServerImage: Equatable, Sendable {
+    /// The image's id on the server (or a hash when it came inline).
+    var id: String
+    var path: String
+    var data: String? = nil
+    var prompt: String
+    var width: Int
+    var height: Int
+    var cost: Double
 }
 
 /// An answer that runs on the server, as it is right now.
@@ -98,6 +157,9 @@ struct JobSnapshot: Equatable, Sendable {
     var ask: AskRequest? = nil
     var notice: String? = nil
     var error: String? = nil
+    var memory: [ServerMemory] = []
+    var compact: ServerCompact? = nil
+    var images: [ServerImage] = []
 
     var isRunning: Bool { status == "running" }
 }
@@ -108,6 +170,12 @@ struct ServerInfo: Equatable, Sendable {
     var search: Bool
     var background: Bool
     var country: String?
+    /// The server can create images (it has the image engine's key).
+    var images: Bool = false
+    /// Which connectors this server has turned on (gdrive, gmail, gcal, notion); nil on older servers.
+    var connectors: [String: Bool]? = nil
+    /// The server can use the person's own MCP servers.
+    var mcp: Bool = false
 }
 
 /// Before entering a site, Lithium asks, goes ahead, or does not browse at all.
@@ -270,8 +338,7 @@ struct SlashCommand: Identifiable, Equatable {
               action: .prefix("Resume en puntos clave: ", web: false, placeholder: "Pega el texto o adjunta el archivo")),
         .init(key: "traducir", icon: "character.bubble", title: "Traducir", detail: "A cualquier idioma",
               action: .prefix("Traduce esto (si no digo a qué idioma, al inglés): ", web: false, placeholder: "Escribe el texto y, si quieres, el idioma")),
-        .init(key: "imagen", icon: "photo", title: "Crear imagen", detail: "1 crédito", action: .create(.image)),
-        .init(key: "video", icon: "video", title: "Crear video de 5 s", detail: "5 créditos", action: .create(.video)),
+        .init(key: "imagen", icon: "photo", title: "Crear imagen", detail: "Se cuenta en tu uso", action: .create(.image)),
         .init(key: "voz", icon: "waveform", title: "Conversación en vivo", detail: "Habla y Lithium te responde en voz alta", action: .run(.voice)),
         .init(key: "navegador", icon: "safari", title: "Navegador", detail: "Abre páginas sin salir de Kuolki", action: .run(.browser)),
         .init(key: "rapido", icon: "bolt", title: "Modo rápido", detail: "Respuestas al instante", action: .run(.fast)),

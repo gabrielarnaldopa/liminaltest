@@ -74,7 +74,6 @@ struct AdminSummary: View {
         Service(name: "Cobros en Base", status: "Lento", level: .warn),
         Service(name: "Cobros en Solana", status: "Operativo", level: .good),
         Service(name: "Motor de imágenes", status: "Operativo", level: .good),
-        Service(name: "Motor de video", status: "Operativo", level: .good),
         Service(name: "Copias de seguridad", status: "Hace 2 horas", level: .good)
     ]
 
@@ -357,18 +356,12 @@ struct AdminPlans: View {
             }
 
             Section {
-                Stepper(value: $draft.creditsCap, in: 0...2000, step: 10) {
-                    limitLabel("Créditos al mes", "\(Fmt.int(draft.creditsCap)) · imagen: 1 · video de 5 s: 5")
-                }
-                LabeledContent("Costo por crédito (USD)") {
-                    TextField("0,021", value: $draft.creditCost, format: .number)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                }
+                LabeledContent("Costo por imagen", value: "≈ $0,005")
+                LabeledContent("Modelo", value: "Z-Image Turbo (Apache 2.0) en fal.ai")
             } header: {
-                Text("Imágenes y video")
+                Text("Imágenes")
             } footer: {
-                Text("Lo que te cobra el proveedor por una imagen. Un video de 5 segundos cuesta unas 5 imágenes.")
+                Text("No hay créditos: cada imagen se descuenta de la sesión y la semana de la persona, como los tokens. El servidor necesita IMAGE_API_KEY.")
             }
 
             Section {
@@ -427,11 +420,10 @@ struct AdminPlans: View {
                 LabeledContent("Tokens que cubre", value: "\(Fmt.decimal(draft.millionTokens)) M")
                 LabeledContent("Uso máximo al mes", value: "\(Fmt.decimal(maxMonthlyMillions)) M")
                 LabeledContent("Texto, peor caso", value: Fmt.money(rounded(draft.maxTextCost)))
-                LabeledContent("Imágenes y video, peor caso", value: Fmt.money(rounded(draft.maxMediaCost)))
                 LabeledContent("Peor caso total", value: "\(Fmt.money(rounded(draft.maxTotalCost))) de \(Fmt.money(rounded(draft.computeBudget)))")
                 HStack {
                     StatusChip(text: draft.worstCaseFits ? "Cabe en el presupuesto aunque alguien use todo"
-                                                         : "No cabe: baja los créditos o el tope semanal",
+                                                         : "No cabe: baja el tope semanal o sube el precio",
                                level: draft.worstCaseFits ? .good : .bad)
                     Spacer(minLength: 0)
                 }
@@ -533,7 +525,7 @@ struct AdminPlans: View {
 
     private var pricesValid: Bool { draft.priceMonthly > 0 && draft.priceWeekly > 0 }
     private var capsValid: Bool { draft.weekCap >= draft.advCap }
-    private var isValid: Bool { pricesValid && capsValid && !draft.enabledEngines.isEmpty && draft.creditCost >= 0 }
+    private var isValid: Bool { pricesValid && capsValid && !draft.enabledEngines.isEmpty }
 
     /// Someone who uses the whole weekly limit every week, in millions of tokens.
     private var maxMonthlyMillions: Double {
@@ -587,6 +579,24 @@ struct AdminPayments: View {
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+            }
+
+            if let check = store.prefs.student, check.status == .revision {
+                Section("Estudiantes por verificar") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(check.institution).font(.k(.body).weight(.semibold))
+                        Text([check.email, check.proof].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.k(.caption))
+                            .foregroundStyle(Palette.ink3)
+                        HStack {
+                            Button("Verificar") { store.reviewStudentCheck(approve: true) }
+                                .buttonStyle(.borderedProminent)
+                            Button("Rechazar", role: .destructive) { store.reviewStudentCheck(approve: false) }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
             }
 
             Section("\(shown.count) pagos") {

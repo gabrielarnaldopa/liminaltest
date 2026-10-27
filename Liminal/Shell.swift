@@ -3,8 +3,9 @@ import UIKit
 
 // MARK: - iPhone layout: the screen full size, the side menu sliding over it
 
-/// On iPhone the screen you are on fills the phone and the side menu slides in from the left,
-/// following your finger: swipe right anywhere to open it, swipe left or tap outside to close it.
+/// On iPhone the screen you are on fills the phone. Swipe right anywhere (or tap the menu button)
+/// and it slides to the right, following your finger, to show the side menu underneath, as in Claude.
+/// Swipe left or tap the strip of the screen that stays visible to close it.
 struct PhoneShell: View {
     @Environment(AppStore.self) private var store
     /// How far the finger has moved since the swipe began (positive opens, negative closes).
@@ -20,44 +21,59 @@ struct PhoneShell: View {
             let progress = width > 0 ? reveal / width : 0
 
             ZStack(alignment: .topLeading) {
-                NavigationStack {
-                    DetailView()
-                }
-                .accessibilityHidden(store.drawerOpen)
-
-                // The dim layer: tap it to close the menu.
-                Color.black
-                    .opacity(0.32 * progress)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { setOpen(false) }
-                    .allowsHitTesting(progress > 0.01)
-                    .accessibilityHidden(true)
-
-                if progress > 0 || dragging {
-                    ZStack(alignment: .topLeading) {
-                        DrawerSurface()
-                            .ignoresSafeArea()
-                        SideMenu(compact: true)
-                    }
+                // The menu lives underneath, always there, so opening and closing are one smooth
+                // movement whether you swipe or tap. It drifts in a little as the screen slides away.
+                SideMenu(compact: true)
                     .frame(width: width)
-                    // A soft edge instead of a live shadow: it costs nothing while the menu moves.
-                    .overlay(alignment: .trailing) {
-                        LinearGradient(colors: [.black.opacity(0.12), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 18)
-                            .offset(x: 18)
-                            .ignoresSafeArea()
-                            .allowsHitTesting(false)
-                    }
-                    .frame(maxHeight: .infinity)
-                    .offset(x: reveal - width)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background { Palette.side.ignoresSafeArea() }
+                    .offset(x: (progress - 1) * width * 0.22)
+                    .opacity(progress > 0 ? 1 : 0)
                     .allowsHitTesting(progress > 0.98)
                     .accessibilityHidden(!store.drawerOpen)
                     .accessibilityAction(.escape) { setOpen(false) }
-                    .transition(.move(edge: .leading))
-                    .transaction { if dragging { $0.animation = nil } }
+
+                // The screen you are on slides to the right, like a card, and leaves a strip
+                // you can tap to come back.
+                NavigationStack {
+                    DetailView()
                 }
+                .overlay {
+                    Color.black
+                        .opacity(0.16 * progress)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { setOpen(false) }
+                        .allowsHitTesting(progress > 0.01)
+                        .accessibilityHidden(true)
+                }
+                // Rounded corners while it is aside. Drawn as two small corner pieces in the menu's color
+                // instead of a mask: a mask would redraw the whole screen off-screen on every frame.
+                .overlay {
+                    VStack(spacing: 0) {
+                        CornerPiece(top: true).frame(width: 40, height: 40)
+                        Spacer(minLength: 0)
+                        CornerPiece(top: false).frame(width: 40, height: 40)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .ignoresSafeArea()
+                    .opacity(progress > 0 ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+                // A soft edge instead of a live shadow: it costs nothing while the screen moves.
+                .background(alignment: .leading) {
+                    LinearGradient(colors: [.clear, .black.opacity(0.10)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 22)
+                        .offset(x: -22)
+                        .ignoresSafeArea()
+                        .opacity(progress > 0 ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+                .offset(x: reveal)
+                .accessibilityHidden(store.drawerOpen)
             }
+            .background { Palette.side.ignoresSafeArea() }
             .background(
                 DrawerPan(
                     isOpen: store.drawerOpen,
@@ -100,16 +116,28 @@ struct PhoneShell: View {
     }
 }
 
-/// The glass the side menu is made of.
-struct DrawerSurface: View {
-    private var shape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0,
-                               bottomTrailingRadius: 34, topTrailingRadius: 34, style: .continuous)
-    }
+/// The outside of a rounded corner, in the menu's color: laid on a square corner it makes it look round.
+struct CornerPiece: View {
+    let top: Bool
 
-    /// Solid, not glass: a blur that has to be redrawn on every frame of the swipe is what made it stutter.
     var body: some View {
-        shape.fill(Palette.side)
+        GeometryReader { geo in
+            let r = geo.size.width
+            let k = r * 0.448   // where the control points go for a quarter circle
+            Path { path in
+                if top {
+                    path.move(to: .zero)
+                    path.addLine(to: CGPoint(x: r, y: 0))
+                    path.addCurve(to: CGPoint(x: 0, y: r), control1: CGPoint(x: k, y: 0), control2: CGPoint(x: 0, y: k))
+                } else {
+                    path.move(to: CGPoint(x: 0, y: r))
+                    path.addLine(to: CGPoint(x: r, y: r))
+                    path.addCurve(to: .zero, control1: CGPoint(x: k, y: r), control2: CGPoint(x: 0, y: r - k))
+                }
+                path.closeSubpath()
+            }
+            .fill(Palette.side)
+        }
     }
 }
 
@@ -282,8 +310,9 @@ struct TopBar<Center: View, Trailing: View>: View {
         .padding(.bottom, 10)
         .background(alignment: .top) {
             LinearGradient(stops: [
-                Gradient.Stop(color: Palette.bg.opacity(0.97), location: 0),
-                Gradient.Stop(color: Palette.bg.opacity(0.78), location: 0.62),
+                Gradient.Stop(color: Palette.bg, location: 0),
+                Gradient.Stop(color: Palette.bg, location: 0.55),
+                Gradient.Stop(color: Palette.bg.opacity(0.85), location: 0.75),
                 Gradient.Stop(color: Palette.bg.opacity(0), location: 1)
             ], startPoint: .top, endPoint: .bottom)
             .padding(.bottom, -18)

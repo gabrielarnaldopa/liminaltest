@@ -404,15 +404,7 @@ struct AddSheet: View {
                             store.creating = .image
                             dismiss()
                         } label: {
-                            SheetRow(icon: "photo", title: "Crear imagen", value: "1 crédito")
-                        }
-                        .buttonStyle(.plain)
-                        SheetDivider()
-                        Button {
-                            store.creating = .video
-                            dismiss()
-                        } label: {
-                            SheetRow(icon: "video", title: "Crear video de 5 s", value: "5 créditos")
+                            SheetRow(icon: "photo", title: "Crear imagen", value: "Se cuenta en tu uso")
                         }
                         .buttonStyle(.plain)
                     }
@@ -431,7 +423,7 @@ struct AddSheet: View {
                     }
                     .padding(.top, 14)
 
-                    Text("Te quedan \(store.creditsLeft) de \(store.usage.creditsCap) créditos este mes")
+                    Text("Las imágenes se descuentan de tu uso, igual que los mensajes: cada una gasta poco más que una respuesta corta.")
                         .font(.k(.footnote))
                         .foregroundStyle(Palette.ink3)
                         .frame(maxWidth: .infinity, alignment: .leading)

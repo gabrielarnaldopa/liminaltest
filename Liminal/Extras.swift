@@ -21,6 +21,44 @@ enum VisionCache {
     }
 }
 
+// MARK: - Created images
+
+/// Created images live as files in the app, not inside the saved chats (they would make saving slow).
+enum ImageFiles {
+    static var folder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Imagenes", isDirectory: true)
+    }
+
+    static func url(_ name: String) -> URL { folder.appendingPathComponent(name) }
+
+    /// Saves the image and returns its file name, or nil if it could not be written.
+    static func save(_ data: Data, id: UUID) -> String? {
+        let name = "kuolki-\(id.uuidString.prefix(8).lowercased()).jpg"
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: url(name), options: .atomic)
+            return name
+        } catch {
+            return nil
+        }
+    }
+
+    static func image(_ name: String?) -> UIImage? {
+        guard let name else { return nil }
+        return UIImage(contentsOfFile: url(name).path)
+    }
+
+    static func remove(_ names: [String]) {
+        for name in names { try? FileManager.default.removeItem(at: url(name)) }
+    }
+
+    static func removeAll() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+}
+
 // MARK: - Usage, measured in tokens
 
 /// Tokens of one answer, as the server reports them (photos are counted apart).
@@ -72,6 +110,8 @@ extension AppStore {
             if now > self.usage.weekResetAt { self.usage.weekResetAt = now.addingTimeInterval(7 * 86400) }
             self.usage.weekUSD = 0
             self.usage.weekTokens = 0
+            self.usage.weekImages = 0
+            self.usage.weekImagesUSD = 0
         }
     }
 
@@ -102,6 +142,17 @@ extension AppStore {
         self.usage.weekTokens = (self.usage.weekTokens ?? 0) + usage.input + usage.output
     }
 
+    /// A created image, counted like the tokens of an answer (same session and week).
+    func addImageUsage(_ cost: Double) {
+        checkTokenUsage()
+        if (self.usage.sessionUSD ?? 0) == 0 { self.usage.sessionResetAt = Date().addingTimeInterval(5 * 3600) }
+        let cost = max(0, cost)
+        self.usage.sessionUSD = (self.usage.sessionUSD ?? 0) + cost
+        self.usage.weekUSD = (self.usage.weekUSD ?? 0) + cost
+        self.usage.weekImages = (self.usage.weekImages ?? 0) + 1
+        self.usage.weekImagesUSD = (self.usage.weekImagesUSD ?? 0) + cost
+    }
+
     /// Without a server (demonstration), tokens are estimated from the text: about 4 characters per token.
     func countDemoUsage(characters: Int, tier: Tier) {
         guard LithiumClient(admin: self.admin) == nil else { return }
@@ -126,11 +177,15 @@ struct PercentMeter: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Palette.sunk)
-                    Capsule().fill(percent >= 90 ? Palette.red : percent >= 70 ? Palette.yellow : Palette.green)
-                        .frame(width: max(4, geo.size.width * percent / 100))
+                    // Nothing at 0 %, then at least a short bar so a little use still shows.
+                    if percent > 0 {
+                        Capsule().fill(percent >= 90 ? Palette.red : percent >= 70 ? Palette.yellow : Palette.green)
+                            .frame(width: min(geo.size.width, max(6, geo.size.width * percent / 100)))
+                    }
                 }
             }
             .frame(height: 6)
+            .accessibilityHidden(true)
             Text(detail).font(.k(.caption)).foregroundStyle(Palette.ink3)
         }
         .padding(.vertical, 4)

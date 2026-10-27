@@ -20,6 +20,12 @@ APP=build/Release-iphoneos/Liminal.app
 [ -d "$APP/PlugIns/LiminalWidgets.appex" ] || { echo "Falta LiminalWidgets.appex"; exit 1; }
 [ -n "$(find "$APP" -name 'BricolageGrotesque-Regular.ttf' -print -quit)" ] || { echo "Falta la fuente Bricolage (carpeta Liminal/Fonts)"; exit 1; }
 
+# Deja dentro de la app el permiso del App Group (lo comparten la app y los widgets),
+# para que AltServer lo registre al firmarla con tu Apple ID.
+codesign --force --sign - --entitlements Config/LiminalWidgets.entitlements "$APP/PlugIns/LiminalWidgets.appex" \
+  && codesign --force --sign - --entitlements Config/Liminal.entitlements "$APP" \
+  || echo "Aviso: no se pudo marcar el App Group; los widgets funcionarán pero sin tus datos."
+
 mkdir Payload && cp -R "$APP" Payload/
 zip -qry Kuolki.ipa Payload && rm -rf Payload
 echo "Listo: $(pwd)/Kuolki.ipa ($(du -h Kuolki.ipa | cut -f1))"
