@@ -11,8 +11,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Compilar sin firmar
+      - name: Compilar sin firmar (AltServer la firma con tu Apple ID)
         run: |
+          cd "$PROJ_DIR"
+          rm -rf build Shared/Fonts
           xcodebuild -project Liminal.xcodeproj -target Liminal -configuration Release \
             -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
