@@ -10,20 +10,21 @@ XC=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode-26*.app 2>/dev/null |
 echo "Usando: $(xcodebuild -version | head -1)"
 
 rm -rf build Payload Kuolki.ipa
-xcodebuild -project Liminal.xcodeproj -target Liminal -configuration Release \
+xcodebuild -project Kuolki.xcodeproj -target Kuolki -configuration Release \
   -sdk iphoneos \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
   build | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
 
-APP=build/Release-iphoneos/Liminal.app
+APP=build/Release-iphoneos/Kuolki.app
 [ -d "$APP" ] || { echo "No se compiló. Abre el proyecto en Xcode para ver el error."; exit 1; }
-[ -d "$APP/PlugIns/LiminalWidgets.appex" ] || { echo "Falta LiminalWidgets.appex"; exit 1; }
-[ -n "$(find "$APP" -name 'BricolageGrotesque-Regular.ttf' -print -quit)" ] || { echo "Falta la fuente Bricolage (carpeta Liminal/Fonts)"; exit 1; }
+[ -d "$APP/PlugIns/KuolkiWidgets.appex" ] || { echo "Falta KuolkiWidgets.appex"; exit 1; }
+[ -n "$(find "$APP" -name 'BricolageGrotesque-Regular.ttf' -print -quit)" ] || { echo "Falta la fuente Bricolage (carpeta Kuolki/Fonts)"; exit 1; }
 
 # Deja dentro de la app el permiso del App Group (lo comparten la app y los widgets),
 # para que AltServer lo registre al firmarla con tu Apple ID.
-codesign --force --sign - --entitlements Config/LiminalWidgets.entitlements "$APP/PlugIns/LiminalWidgets.appex" \
-  && codesign --force --sign - --entitlements Config/Liminal.entitlements "$APP" \
+codesign --force --sign - --entitlements Config/KuolkiWidgets.entitlements "$APP/PlugIns/KuolkiWidgets.appex" \
+  && ([ ! -d "$APP/PlugIns/KuolkiShareExtension.appex" ] || codesign --force --sign - --entitlements Config/KuolkiShare.entitlements "$APP/PlugIns/KuolkiShareExtension.appex") \
+  && codesign --force --sign - --entitlements Config/Kuolki.entitlements "$APP" \
   || echo "Aviso: no se pudo marcar el App Group; los widgets funcionarán pero sin tus datos."
 
 mkdir Payload && cp -R "$APP" Payload/

@@ -25,7 +25,7 @@ struct EndVoiceIntent: LiveActivityIntent {
         }
         if !handled {
             // The app had closed: just take the activity away.
-            for activity in Activity<LiminalActivityAttributes>.activities {
+            for activity in Activity<KuolkiActivityAttributes>.activities {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }

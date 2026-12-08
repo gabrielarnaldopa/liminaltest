@@ -24,7 +24,7 @@ struct WidgetData: Codable, Equatable, Sendable {
     var chats: [ChatLine] = []
 
     /// Shared by the app and its widgets (Signing & Capabilities › App Groups, in both targets).
-    static let group = "group.app.liminal.Liminal"
+    static let group = "group.app.kuolki.Kuolki"
     private static let key = "kuolki.widget"
 
     static func load() -> WidgetData? {
@@ -76,11 +76,11 @@ enum WidgetKinds {
 
 /// The links the widgets open. The app handles them in `AppStore.open(_:)`.
 enum WidgetLink {
-    static let ask = URL(string: "liminal://new")!
-    static let voice = URL(string: "liminal://voice")!
-    static let camera = URL(string: "liminal://camera")!
-    static let image = URL(string: "liminal://image")!
-    static let plan = URL(string: "liminal://plan")!
-    static let rate = URL(string: "liminal://tasa")!
-    static func chat(_ id: UUID) -> URL { URL(string: "liminal://chat/\(id.uuidString)")! }
+    static let ask = URL(string: "kuolki://new")!
+    static let voice = URL(string: "kuolki://voice")!
+    static let camera = URL(string: "kuolki://camera")!
+    static let image = URL(string: "kuolki://image")!
+    static let plan = URL(string: "kuolki://plan")!
+    static let rate = URL(string: "kuolki://tasa")!
+    static func chat(_ id: UUID) -> URL { URL(string: "kuolki://chat/\(id.uuidString)")! }
 }

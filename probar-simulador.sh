@@ -15,9 +15,9 @@ mkdir -p "$OUT"
 FALLAS=0
 
 echo "1/4 Compilando para el simulador (unos minutos)…"
-xcodebuild -project Liminal.xcodeproj -target Liminal -configuration Debug -sdk iphonesimulator \
+xcodebuild -project Kuolki.xcodeproj -target Kuolki -configuration Debug -sdk iphonesimulator \
   CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build/sim" build > "$OUT/compilacion.log" 2>&1
-APP=build/sim/Debug-iphonesimulator/Liminal.app
+APP=build/sim/Debug-iphonesimulator/Kuolki.app
 if [ ! -d "$APP" ]; then
   echo "No compiló. Errores:"
   grep -E "error:" "$OUT/compilacion.log" | sort -u | head -60
@@ -45,7 +45,7 @@ xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null
 xcrun simctl install "$UDID" "$APP" || { echo "No se pudo instalar en el simulador."; exit 1; }
 
 vivo() { xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "UIKitApplication:$BUNDLE"; }
-abrir() {  # abre la app desde cero (ya con la sesión de prueba) y, si hace falta, un enlace liminal://
+abrir() {  # abre la app desde cero (ya con la sesión de prueba) y, si hace falta, un enlace kuolki://
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null
   xcrun simctl launch "$UDID" "$BUNDLE" --kuolki-prueba > /dev/null || { echo "   ✗ no abrió"; FALLAS=$((FALLAS+1)); return 1; }
   sleep 3
@@ -69,26 +69,26 @@ paso() {  # paso NOMBRE [ENLACE]: abre, espera y captura con un número en orden
 
 echo "3/4 Recorriendo las pantallas…"
 paso inicio
-paso chat-nuevo "liminal://new"
-paso ajustes "liminal://ajustes"
+paso chat-nuevo "kuolki://new"
+paso ajustes "kuolki://ajustes"
 for p in general apariencia modelos navegacion voz memoria conectores privacidad plan puntos cuenta; do
-  paso "ajustes-$p" "liminal://ajustes/$p"
+  paso "ajustes-$p" "kuolki://ajustes/$p"
 done
 
 echo "   Tema oscuro…"
 xcrun simctl ui "$UDID" appearance dark 2>/dev/null
 paso oscuro-inicio
-for p in apariencia conectores plan; do paso "oscuro-$p" "liminal://ajustes/$p"; done
+for p in apariencia conectores plan; do paso "oscuro-$p" "kuolki://ajustes/$p"; done
 xcrun simctl ui "$UDID" appearance light 2>/dev/null
 
 echo "   Letra muy grande (accesibilidad)…"
 xcrun simctl ui "$UDID" content_size accessibility-extra-large 2>/dev/null
-for p in general plan conectores; do paso "letra-grande-$p" "liminal://ajustes/$p"; done
+for p in general plan conectores; do paso "letra-grande-$p" "kuolki://ajustes/$p"; done
 xcrun simctl ui "$UDID" content_size large 2>/dev/null
 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null
 
 echo "4/4 Revisando cierres inesperados…"
-CRASH=$(ls -t ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i -E "^Liminal" | head -5)
+CRASH=$(ls -t ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i -E "^Kuolki" | head -5)
 if [ -n "$CRASH" ]; then
   for f in $CRASH; do cp ~/Library/Logs/DiagnosticReports/"$f" "$OUT/"; done
   echo "   Hay reportes de cierre: los copié en $OUT"

@@ -64,20 +64,20 @@ Compila la app para el simulador, abre un iPhone, entra ya con una sesión de pr
 
 En GitHub lo mismo corre solo: el flujo **Compilar IPA** tiene ahora un segundo paso, **probar**, que sube las capturas como `Kuolki-capturas`.
 
-Cada página de Ajustes también se abre con un enlace: `liminal://ajustes/conectores`, `liminal://ajustes/plan`, `liminal://ajustes/memoria`…
+Cada página de Ajustes también se abre con un enlace: `kuolki://ajustes/conectores`, `kuolki://ajustes/plan`, `kuolki://ajustes/memoria`…
 
 ## Widgets: el App Group
 
-La app y los widgets comparten los datos (tu uso, la tasa y los chats recientes) con el App Group `group.app.liminal.Liminal`. Ya está puesto en `Config/Liminal.entitlements` y `Config/LiminalWidgets.entitlements`.
+La app y los widgets comparten los datos (tu uso, la tasa y los chats recientes) con el App Group `group.app.kuolki.Kuolki`. Ya está puesto en `Config/Kuolki.entitlements` y `Config/KuolkiWidgets.entitlements`.
 
-- **En Xcode con tu cuenta:** en cada objetivo (Liminal y LiminalWidgets) › Signing & Capabilities, revisa que aparezca **App Groups** con ese grupo marcado. Si Xcode dice que el grupo ya existe en otra cuenta, cambia el nombre en los dos archivos `.entitlements` y en `Shared/WidgetData.swift` (`group`).
+- **En Xcode con tu cuenta:** en cada objetivo (Kuolki y KuolkiWidgets) › Signing & Capabilities, revisa que aparezca **App Groups** con ese grupo marcado. Si Xcode dice que el grupo ya existe en otra cuenta, cambia el nombre en los dos archivos `.entitlements` y en `Shared/WidgetData.swift` (`group`).
 - **Con AltServer:** `compilar-ipa.sh` y la compilación de GitHub dejan el permiso dentro de la app para que AltServer registre el grupo al firmarla.
 - Si el grupo no está, los widgets igual funcionan como accesos rápidos, pero sin tus datos (dicen «Abre Kuolki…»).
 
 ## Abrir en Xcode
 
 1. Necesitas una Mac con Xcode 16 o superior (Xcode 26 para el Liquid Glass completo).
-2. Abre `Liminal.xcodeproj`.
+2. Abre `Kuolki.xcodeproj`.
 3. En **Signing & Capabilities**, elige tu equipo (tu Apple ID sirve).
 4. Elige un iPhone o el simulador y pulsa ▶︎.
 
@@ -92,12 +92,12 @@ Abre Terminal en esta carpeta y escribe `bash compilar-ipa.sh`. Deja `Kuolki.ipa
 **Con tu Mac (a mano)**
 
 1. En Xcode, elige **Any iOS Device (arm64)** y pulsa **Product › Build**.
-2. En **Product › Show Build Folder in Finder**, entra a `Products/Debug-iphoneos` y copia `Liminal.app` (el proyecto conserva su nombre interno; en el iPhone se llama Kuolki).
-3. Crea una carpeta llamada `Payload`, mete `Liminal.app` adentro, comprime la carpeta y cambia `Payload.zip` por `Kuolki.ipa`.
+2. En **Product › Show Build Folder in Finder**, entra a `Products/Debug-iphoneos` y copia `Kuolki.app` (el proyecto conserva su nombre interno; en el iPhone se llama Kuolki).
+3. Crea una carpeta llamada `Payload`, mete `Kuolki.app` adentro, comprime la carpeta y cambia `Payload.zip` por `Kuolki.ipa`.
 
 **Sin Mac, con GitHub (gratis)**
 
-1. Sube esta carpeta a un repositorio de GitHub. Si ya tenías una versión anterior, reemplaza **todos** los archivos (incluida la carpeta `Liminal/Fonts` y `.github`); si no, el .ipa sale con el diseño viejo.
+1. Sube esta carpeta a un repositorio de GitHub. Si ya tenías una versión anterior, reemplaza **todos** los archivos (incluida la carpeta `Kuolki/Fonts` y `.github`); si no, el .ipa sale con el diseño viejo.
 2. En la pestaña **Actions**, abre **Compilar IPA** y pulsa **Run workflow**.
 3. Cuando termine (unos 5 minutos), descarga **Kuolki-ipa** al final de la página.
 
@@ -132,7 +132,7 @@ Abre Terminal en esta carpeta y escribe `bash compilar-ipa.sh`. Deja `Kuolki.ipa
 - Verde: escuchando, hablando o listo. Amarillo: trabajando. Rojo: en pausa o cancelado.
 - Se apaga en **Ajustes › Voz e Isla Dinámica** (o en Ajustes del iPhone › Kuolki).
 - Por ahora la app actualiza el aviso mientras sigue abierta o recién cerrada. Con el servidor, las actualizaciones llegarán por notificaciones push aunque la app esté cerrada.
-- Va en una extensión aparte (`LiminalWidgets`), que AltStore firma junto con la app. Con un Apple ID gratis, cuenta como un segundo App ID (el límite es 10 por semana).
+- Va en una extensión aparte (`KuolkiWidgets`), que AltStore firma junto con la app. Con un Apple ID gratis, cuenta como un segundo App ID (el límite es 10 por semana).
 
 ## Un solo modelo: Lithium 1.1
 
@@ -214,7 +214,7 @@ El botón abre en Safari la app web (la dirección de Administración › Kuolki
 
 | Archivo | Qué tiene |
 | --- | --- |
-| `LiminalApp.swift` | Arranque, sesión, tema y navegación |
+| `KuolkiApp.swift` | Arranque, sesión, tema y navegación |
 | `LoginView.swift` | Pantalla de inicio de sesión |
 | `SidebarView.swift` | Chats, proyectos, carpetas y búsqueda |
 | `ChatViews.swift` | Inicio, chat, mensajes, cuadro de texto y Markdown |
@@ -231,7 +231,7 @@ El botón abre en Safari la app web (la dirección de Administración › Kuolki
 | `LiveActivityController.swift` | Inicia y actualiza el aviso de la Isla Dinámica |
 | `Theme.swift`, `LogoMark.swift` | Colores y logo animado |
 | `Shared/` | Lo que comparten la app y la extensión: datos del aviso, botones y el logo |
-| `LiminalWidgets/` | La extensión que dibuja la Isla Dinámica y el aviso de la pantalla bloqueada |
-| `Config/` | Info.plist de la app (audio en segundo plano, enlaces `liminal://`) y de la extensión |
+| `KuolkiWidgets/` | La extensión que dibuja la Isla Dinámica y el aviso de la pantalla bloqueada |
+| `Config/` | Info.plist de la app (audio en segundo plano, enlaces `kuolki://`) y de la extensión |
 
 Los chats, usuarios y pagos que trae son de ejemplo.
